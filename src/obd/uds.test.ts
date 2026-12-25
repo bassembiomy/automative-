@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeStatus, parseUdsClear, parseUdsReadDtc } from './uds';
+import { describeStatus, parseUdsClear, parseKwpReadDtc, parseUdsReadDtc } from './uds';
 import { parseResponse } from './parser';
 
 describe('uds', () => {
@@ -40,5 +40,17 @@ describe('uds', () => {
   it('describes status bits', () => {
     expect(describeStatus(0x2f)).toContain('confirmed');
     expect(describeStatus(0x00)).toEqual(['history']);
+  });
+});
+
+describe('KWP2000 read DTC (service 18)', () => {
+  it('maps the KWP status byte and ignores padding', () => {
+    const r = parseKwpReadDtc([0x58, 0x02, 0x01, 0x33, 0x60, 0x40, 0x35, 0x20, 0, 0, 0]);
+    expect(r).toEqual({ ok: true, statusMask: 0xff, dtcs: [{ code: 'P0133', failureType: '', status: 0x09 }, { code: 'C0035', failureType: '', status: 0x08 }] });
+    expect(parseKwpReadDtc([0x7f, 0x18, 0x11])).toMatchObject({ ok: false, reason: 'Service not supported' });
+  });
+  it('drops UDS codes whose test has simply not run', () => {
+    const r = parseUdsReadDtc([0x59, 0x02, 0xff, 0x01, 0x33, 0x00, 0x50, 0x01, 0x34, 0x00, 0x08]);
+    expect(r.ok && r.dtcs.map((d) => d.code)).toEqual(['P0134']);
   });
 });

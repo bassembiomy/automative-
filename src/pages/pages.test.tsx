@@ -76,7 +76,7 @@ describe('LookupPage', () => {
     await user.type(screen.getByLabelText(/Code or keyword/), 'P0301');
     expect((await screen.findAllByText('Cylinder 1 Misfire Detected')).length).toBeGreaterThan(0);
     await user.clear(screen.getByLabelText(/Code or keyword/));
-    await user.type(screen.getByLabelText(/Code or keyword/), 'P0999');
+    await user.type(screen.getByLabelText(/Code or keyword/), 'P0FFF');
     expect(await screen.findByText(/not in the database/i)).toBeInTheDocument();
   });
 });

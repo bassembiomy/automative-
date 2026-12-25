@@ -3,15 +3,16 @@ import { MAKES, type MakeInfo, type Region } from '../data/makes';
 
 /** Extract a 17-character VIN from Mode 09 PID 02 responses (CAN reassembled or K-line multi-message). */
 export function parseVinResponses(responses: EcuResponse[]): string | undefined {
-  let chars = '';
+  // Keep ECUs apart: two of them may answer with interleaved messages.
+  const byEcu = new Map<string, string>();
   for (const r of responses) {
     if (r.data[0] !== 0x49 || r.data[1] !== 0x02) continue;
-    const body = r.data.slice(3); // skip 49 02 <index/count>
-    for (const b of body) if (b >= 0x30 && b <= 0x5a) chars += String.fromCharCode(b);
-    if (chars.length >= 17) break;
+    let chars = byEcu.get(r.ecu) ?? '';
+    for (const b of r.data.slice(3)) if (b >= 0x30 && b <= 0x5a) chars += String.fromCharCode(b); // skip 49 02 <index/count>
+    byEcu.set(r.ecu, chars);
   }
-  const vin = chars.slice(-17);
-  return vin.length === 17 ? vin : undefined;
+  for (const chars of byEcu.values()) if (chars.length >= 17) return chars.slice(-17);
+  return undefined;
 }
 
 const TRANSLIT: Record<string, number> = {

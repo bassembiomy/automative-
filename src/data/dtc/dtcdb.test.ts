@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { allEntries, buildFallback, find, findAll, chinese, generic, german, japanese, korean, lookup, search, stats } from './index';
-import { genericChassis, genericEngine, genericTrans } from './generic';
+import { allEntries, american, buildFallback, european, find, findAll, chinese, generic, german, japanese, korean, lookup, search, stats } from './index';
+import { genericChassis, genericEngine, genericExtended, genericTrans } from './generic';
 
-const files = { genericEngine, genericTrans, genericChassis, korean, german, japanese, chinese };
+const files = { genericEngine, genericTrans, genericChassis, genericExtended, korean, german, japanese, chinese, american, european };
+const BRAND_SETS = ['korean', 'german', 'japanese', 'chinese', 'american', 'european'];
 
 describe('DTC database', () => {
   it('has a substantial generic set and manufacturer sets', () => {
@@ -26,12 +27,31 @@ describe('DTC database', () => {
     for (const c of must) expect(codes.has(c), c).toBe(true);
   });
 
+  it('covers the SAE families of the extended set with the right numbering', () => {
+    const t = (c: string) => lookup(c).title;
+    expect(generic.length).toBeGreaterThan(2000);
+    expect(t('P0001')).toMatch(/Fuel Volume Regulator Control Circuit\/Open/);
+    expect(t('P0263')).toBe('Cylinder 1 Contribution/Balance');
+    expect(t('P0296')).toBe('Cylinder 12 Contribution/Balance');
+    expect(t('P0999')).toBe('Shift Solenoid "F" Control Circuit High');
+    expect(t('P2010')).toBe('Intake Manifold Runner Control Circuit High (Bank 1)');
+    expect(t('P2095')).toBe('"B" Camshaft Position Actuator Control Circuit High (Bank 2)');
+    expect(t('P2263')).toMatch(/Boost System Performance/);
+    expect(t('P203D')).toBe('Reductant Level Sensor Circuit High');
+    expect(t('P3496')).toBe('Cylinder 12 Exhaust Valve Control Circuit High');
+    expect(t('U0072')).toMatch(/Bus "E" .*Shorted/);
+    expect(t('U0331')).toMatch(/Body "A"/);
+  });
+
   for (const [name, list] of Object.entries(files)) {
     it(`${name}: every entry is complete and well formed, with no duplicate codes`, () => {
       const seen = new Set<string>();
       for (const e of list) {
-        expect(seen.has(e.code), `duplicate ${e.code} in ${name}`).toBe(false);
-        seen.add(e.code);
+        // one meaning per code and make
+        for (const key of (e.makes ?? ['generic']).map((m) => `${e.code} ${m}`)) {
+          expect(seen.has(key), `duplicate ${key} in ${name}`).toBe(false);
+          seen.add(key);
+        }
         expect(e.code).toMatch(/^([PCBU][0-9A-F]{4}|[0-9A-F]{4})$/);
         expect(e.title.length).toBeGreaterThan(3);
         expect(e.description.length).toBeGreaterThan(10);
@@ -41,7 +61,7 @@ describe('DTC database', () => {
         expect(e.canDrive.length).toBeGreaterThan(5);
         expect(['low', 'medium', 'high', 'critical']).toContain(e.severity);
         expect(e.system.length).toBeGreaterThan(0);
-        if (name === 'korean' || name === 'german' || name === 'japanese' || name === 'chinese') expect(e.makes?.length, e.code).toBeGreaterThan(0);
+        if (BRAND_SETS.includes(name)) expect(e.makes?.length, e.code).toBeGreaterThan(0);
         else expect(e.makes).toBeUndefined();
       }
     });
@@ -79,7 +99,15 @@ describe('DTC database', () => {
       expect(lookup('P0301', 'Toyota').title).toBe(gen.title);
     });
     it('does not apply another brand\'s entry', () => {
-      expect(find('P1326', 'Toyota')?.makes).toContain('Hyundai'); // only manufacturer entry available
+      expect(find('P1326', 'Toyota')).toBeUndefined();
+      const other = lookup('P1326', 'Toyota');
+      expect(other.fallback).toBe(true);
+      expect(other.description).toMatch(/no verified Toyota definition.*Hyundai/);
+      expect(find('P1326')?.makes).toContain('Hyundai'); // no make selected, one known meaning
+      // P1500 is a fuel pump relay on VW and a starter signal on Toyota: never guess
+      expect(lookup('P1500').fallback).toBe(true);
+      expect(lookup('P1500').description).toMatch(/Volkswagen.*Toyota/);
+      expect(lookup('P1500', 'Toyota').title).toMatch(/Starter/);
       expect(findAll('P0420').length).toBeGreaterThan(1);
       expect(lookup('P0420', 'Volkswagen').makes).toContain('Volkswagen');
     });
@@ -87,7 +115,7 @@ describe('DTC database', () => {
       expect(lookup(' p0133 ').code).toBe('P0133');
     });
     it('builds a fallback with the correct section for unknown codes', () => {
-      const p = lookup('P0999');
+      const p = lookup('P0FFF');
       expect(p.fallback).toBe(true);
       expect(p.section).toBe('Powertrain');
       const c = lookup('C0ABC');

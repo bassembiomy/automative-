@@ -11,6 +11,8 @@ export interface SimModule {
   tx: string;
   rx: string;
   dtcs: { code: string; ftb: number; status: number }[];
+  /** answers KWP2000 service 18 instead of UDS 19 (typical for 2004-2010 cars) */
+  kwp?: boolean;
 }
 
 export interface FreezeSpec {
@@ -26,9 +28,9 @@ export interface SimVehicle {
   model: string;
   year: number;
   /** ELM protocol number */
-  protocol: '3' | '5' | '6';
+  protocol: '3' | '5' | '6' | '7';
   vin: string;
-  /** OBD ECU identifiers: CAN response ids (7E8, 7E9) or K-line source addresses (10, 11) */
+  /** OBD ECU identifiers: CAN response ids (7E8, 7E9, or 18DAF110 on 29-bit CAN) or K-line source addresses (10, 11) */
   obdEcus: string[];
   stored: SimDtc[];
   pending: SimDtc[];
@@ -158,6 +160,23 @@ export const SIM_VEHICLES: SimVehicle[] = [
     modules: [],
     supportedPids: BASE_PIDS, mil: true, pad: 0x00, ltft: 7.0,
     note: 'Turbo underboost with a cylinder 2 misfire and a pending lean code (intake leak after the turbo).',
+  },
+  {
+    id: 'accord-2014',
+    label: '2014 Honda Accord (CAN 29-bit)',
+    make: 'Honda', model: 'Accord', year: 2014, protocol: '7',
+    vin: withCheck('1HGCR2F50EA123456'),
+    obdEcus: ['18DAF110'],
+    stored: [{ code: 'P0301' }],
+    pending: [],
+    permanent: [{ code: 'P0301' }],
+    freeze: { dtc: 'P0301', values: { 0x04: 24.3, 0x05: 89, 0x06: 1.6, 0x07: 2.3, 0x0b: 34, 0x0c: 740, 0x0d: 0, 0x0f: 32, 0x11: 13.7 } },
+    modules: [
+      { name: 'ABS / stability control', tx: '18DA28F1', rx: '18DAF128', dtcs: [{ code: 'C0035', ftb: 0x01, status: 0x2f }, { code: 'C0040', ftb: 0x01, status: 0x50 }] },
+      { name: 'Airbag (SRS)', tx: '18DA53F1', rx: '18DAF153', kwp: true, dtcs: [{ code: 'B0001', ftb: 0, status: 0xe0 }] },
+    ],
+    supportedPids: BASE_PIDS, mil: true, pad: 0x00, ltft: 2.3,
+    note: 'Cylinder 1 misfire on a car with 29-bit CAN addressing; ABS answers UDS and the airbag module KWP2000.',
   },
 ];
 

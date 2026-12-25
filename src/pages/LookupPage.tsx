@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { isValidCodeFormat, lookup, normalizeCode, search, stats, type DtcInfo, type Section } from '../data/dtc';
-import { MAKES } from '../data/makes';
+import { MAKES, REGIONS } from '../data/makes';
 import { useDiagnostics } from '../state/DiagnosticContext';
 import { Card, EmptyState } from '../components/ui';
 import { CodeCard } from '../components/CodeCard';
@@ -28,7 +28,7 @@ export function LookupPage() {
       <div className="page-head">
         <div>
           <h1>Code lookup</h1>
-          <p>Works offline. {stats.total} explanations: {stats.generic} generic, {stats.korean} Korean, {stats.german} German, {stats.japanese} Japanese, {stats.chinese} Chinese.</p>
+          <p>Works offline. {stats.total} explanations: {stats.generic} generic, {stats.korean} Korean, {stats.german} German, {stats.japanese} Japanese, {stats.chinese} Chinese, {stats.american} American, {stats.european} European.</p>
         </div>
       </div>
 
@@ -46,7 +46,7 @@ export function LookupPage() {
             <select id="make" className="select" value={make} onChange={(e) => setMake(e.target.value)}>
               <option value="All">All brands</option>
               <option value="Generic">Generic codes only</option>
-              {['Korean', 'German', 'Japanese', 'Chinese'].map((r) => (
+              {REGIONS.map((r) => (
                 <optgroup key={r} label={r}>
                   {MAKES.filter((m) => m.region === r).map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
                 </optgroup>

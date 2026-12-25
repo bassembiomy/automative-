@@ -5,6 +5,7 @@ import { isWebSerialSupported } from '../obd/transport/SerialTransport';
 import { BAUD_RATES } from '../obd/transport/Transport';
 import { SIM_VEHICLES } from '../obd/transport/simulatorVehicles';
 import { MAKES, REGIONS, makesByRegion, modelYears, type Region } from '../data/makes';
+import { SELECTABLE_PROTOCOLS } from '../obd/protocols';
 import { useDiagnostics } from '../state/DiagnosticContext';
 import { Button, Card, Notice, Spinner } from '../components/ui';
 
@@ -99,7 +100,8 @@ export function ConnectPage() {
           </div>
 
           {adapter === 'serial' && serialOk && (
-            <div className="field" style={{ marginTop: 16, maxWidth: 280 }}>
+            <div className="grid cols-2" style={{ marginTop: 16 }}>
+            <div className="field">
               <label htmlFor="baud">Baud rate</label>
               <select id="baud" className="select" value={dx.settings.baud} onChange={(e) => dx.updateSettings({ baud: Number(e.target.value) })}>
                 {BAUD_RATES.map((b) => (
@@ -107,6 +109,16 @@ export function ConnectPage() {
                 ))}
               </select>
               <span className="muted" style={{ fontSize: 13 }}>Most ELM327 clones use 38400. OBDLink and vLinker often use 115200 or 500000.</span>
+            </div>
+            <div className="field">
+              <label htmlFor="protocol">Vehicle protocol</label>
+              <select id="protocol" className="select" value={dx.settings.protocol} onChange={(e) => dx.updateSettings({ protocol: e.target.value })}>
+                {SELECTABLE_PROTOCOLS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.id === '0' ? 'Automatic (recommended)' : p.name}</option>
+                ))}
+              </select>
+              <span className="muted" style={{ fontSize: 13 }}>Automatic also tries every protocol one by one if the adapter&apos;s own search fails.</span>
+            </div>
             </div>
           )}
 

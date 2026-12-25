@@ -34,3 +34,15 @@ export function protocolFromDpn(reply: string): ProtocolInfo {
 }
 
 export const isCanProtocol = (p: ProtocolInfo | null | undefined): boolean => !!p && p.can && p.family === 'CAN';
+
+/**
+ * Order used when the adapter's own automatic search fails (weak clones, slow ECUs, some 2002-2007 cars).
+ * CAN first because it answers at once; the K-line protocols need a slow initialisation.
+ */
+export const FALLBACK_PROTOCOLS = ['6', '8', '7', '9', '5', '4', '3', '2', '1'] as const;
+
+/** Protocols the user can force in the Connect page. '0' = automatic. */
+export const SELECTABLE_PROTOCOLS: ProtocolInfo[] = ['0', ...FALLBACK_PROTOCOLS].map((id) => ({ id, ...TABLE[id] }));
+
+/** Functional (broadcast) request header that belongs to a CAN protocol. */
+export const functionalHeader = (p: ProtocolInfo | null | undefined): string => (p?.extended ? 'DB33F1' : '7DF');

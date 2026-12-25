@@ -14,12 +14,14 @@ interface Reply {
   lines: string[];
 }
 
+const isCan = (v: SimVehicle) => v.protocol === '6' || v.protocol === '7';
 const hex2 = (n: number) => (n & 0xff).toString(16).toUpperCase().padStart(2, '0');
 
 const PROTOCOL_NAMES: Record<string, string> = {
   '3': 'ISO 9141-2',
   '5': 'ISO 14230-4 (KWP FAST)',
   '6': 'ISO 15765-4 (CAN 11/500)',
+  '7': 'ISO 15765-4 (CAN 29/500)',
 };
 
 interface UdsModule {
@@ -29,6 +31,7 @@ interface UdsModule {
   dtcs: { code: string; ftb: number; status: number }[];
   /** engine / transmission modules mirror the OBD ECU code lists */
   obdIndex?: number;
+  kwp?: boolean;
 }
 
 /**
@@ -72,6 +75,10 @@ export class SimulatorTransport implements Transport {
     this.resetVehicle();
   }
 
+  private get functional(): string {
+    return this.vehicle.protocol === '7' ? '18DB33F1' : '7DF';
+  }
+
   get isOpen(): boolean {
     return this.opened;
   }
@@ -84,8 +91,8 @@ export class SimulatorTransport implements Transport {
     this.mil = v.mil;
     this.hasFreeze = !!v.freeze;
     this.modules = [];
-    if (v.protocol === '6') {
-      this.modules.push({ name: 'Engine control (ECM)', tx: '7E0', rx: v.obdEcus[0], dtcs: [], obdIndex: 0 });
+    if (isCan(v)) {
+      this.modules.push({ name: 'Engine control (ECM)', tx: v.protocol === '7' ? '18DA10F1' : '7E0', rx: v.obdEcus[0], dtcs: [], obdIndex: 0 });
       if (v.obdEcus[1]) this.modules.push({ name: 'Transmission control (TCM)', tx: '7E1', rx: v.obdEcus[1], dtcs: [], obdIndex: 1 });
       for (const m of v.modules as SimModule[]) this.modules.push({ ...m, dtcs: m.dtcs.map((d) => ({ ...d })) });
     }
@@ -156,7 +163,7 @@ export class SimulatorTransport implements Transport {
     this.linefeed = true;
     this.spaces = true;
     this.headers = false;
-    this.header = '7DF';
+    this.header = this.functional;
     this.cra = null;
     this.protocolSel = '0';
     this.searched = false;
@@ -203,7 +210,12 @@ export class SimulatorTransport implements Transport {
     if (at === 'RV') return { lines: [`${(12.2 + (Math.sin(this.now() / 4000) + 1) * 0.15).toFixed(1)}V`] };
     if (at === 'I') return { lines: ['ELM327 v1.5'] };
     if (at === '@1') return { lines: ['OBDII to RS232 Interpreter'] };
-    if (at.startsWith('SH')) { this.header = at.slice(2).padStart(3, '0'); return ok; }
+    if (at.startsWith('SH')) {
+      const h = at.slice(2);
+      // On 29-bit protocols ATSH sets the low three bytes; the priority byte defaults to 18.
+      this.header = this.vehicle.protocol === '7' ? `18${h.padStart(6, '0')}` : h.padStart(3, '0');
+      return ok;
+    }
     if (at.startsWith('CRA')) { this.cra = at.slice(3) || null; return ok; }
     if (at === 'AR') { this.cra = null; return ok; }
     if (/^(AT|CAF|ST|PC|BD|CF|CM|FC|IB|IIA|KW|M|NL|R|SW|SI|CV|CP|FCSH|FCSD|FCSM|SS|JE|TA|V|CEA|CS|AL|BI|DM1|RA|RD|SD|PP|PPS|SR|SPB|WM)/.test(at)) return ok;
@@ -224,7 +236,7 @@ export class SimulatorTransport implements Transport {
         return { lines: ['UNABLE TO CONNECT'] };
       }
       lines.push('SEARCHING...');
-      if (v.protocol !== '6') lines.push('BUS INIT: OK');
+      if (!isCan(v)) lines.push('BUS INIT: OK');
       this.searched = true;
     }
 
@@ -243,14 +255,19 @@ export class SimulatorTransport implements Transport {
   /** Decide which ECUs answer a request and what they say. */
   private respond(req: number[]): { ecu: string; payload: number[] }[] {
     const v = this.vehicle;
-    const can = v.protocol === '6';
+    const can = isCan(v);
     const sid = req[0];
     const out: { ecu: string; payload: number[] }[] = [];
 
     // UDS on a specific module
-    if (can && (sid === 0x19 || sid === 0x14)) {
+    if (can && (sid === 0x19 || sid === 0x14 || sid === 0x18)) {
       const mod = this.modules.find((m) => m.tx === this.header);
       if (!mod) return out;
+      if (mod.kwp) {
+        if (sid === 0x19) return [{ ecu: mod.rx, payload: [0x7f, 0x19, 0x11] }];
+        if (sid === 0x18) return [{ ecu: mod.rx, payload: [0x58, mod.dtcs.length, ...mod.dtcs.flatMap((d) => [...encodeDtc(d.code), d.status])] }];
+        if (req.length !== 3) return [{ ecu: mod.rx, payload: [0x7f, 0x14, 0x12] }];
+      } else if (sid === 0x18) return [{ ecu: mod.rx, payload: [0x7f, 0x18, 0x11] }];
       if (sid === 0x19) {
         if (req[1] !== 0x02) return [{ ecu: mod.rx, payload: [0x7f, 0x19, 0x12] }];
         const dtcs = this.udsDtcs(mod);
@@ -267,7 +284,7 @@ export class SimulatorTransport implements Transport {
 
     // Standard OBD services: functional address, or physical addresses of the OBD ECUs
     let targets: number[] = v.obdEcus.map((_, i) => i);
-    if (can && this.header !== '7DF') {
+    if (can && this.header !== this.functional) {
       const mod = this.modules.find((m) => m.tx === this.header);
       if (!mod || mod.obdIndex === undefined) return out;
       targets = [mod.obdIndex];
@@ -445,8 +462,8 @@ export class SimulatorTransport implements Transport {
   private frame(ecu: string, payload: number[]): string[] {
     const v = this.vehicle;
     const sep = this.spaces ? ' ' : '';
-    if (v.protocol === '6') {
-      const head = this.headers ? ecu + sep : '';
+    if (isCan(v)) {
+      const head = this.headers ? (ecu.length === 8 && this.spaces ? ecu.replace(/(..)(?=.)/g, '$1 ') : ecu) + sep : '';
       const pad = (arr: number[]) => {
         const a = [...arr];
         while (a.length < 8) a.push(v.pad);

@@ -1,6 +1,6 @@
 import type { Transport } from './transport/Transport';
 import { parseResponse, type EcuResponse } from './parser';
-import { protocolFromDpn, type ProtocolInfo } from './protocols';
+import { FALLBACK_PROTOCOLS, protocolFromDpn, type ProtocolInfo } from './protocols';
 
 export type ElmErrorKind =
   | 'NO_DATA' | 'UNABLE_TO_CONNECT' | 'CAN_ERROR' | 'BUS_ERROR' | 'BUS_INIT_ERROR' | 'UNKNOWN_COMMAND'
@@ -55,13 +55,12 @@ export function cleanLines(raw: string, command: string): string[] {
   const cmd = command.replace(/\s+/g, '').toUpperCase();
   return raw
     .split(/[\r\n]+/)
-    .map((l) => l.replace(/\0/g, '').trim().replace(/\s+/g, ' '))
+    // Some adapters print the reply (or the error) on the same line as the search banner.
+    .map((l) => l.replace(/\0/g, '').trim().replace(/\s+/g, ' ').replace(/^SEARCHING[.\s]*/i, '').replace(/^BUS INIT:[.\s]*OK\s*/i, ''))
     .filter((l) => {
       if (!l) return false;
       const u = l.toUpperCase();
       if (u.replace(/\s+/g, '') === cmd) return false; // echo
-      if (u.startsWith('SEARCHING')) return false;
-      if (/^BUS INIT:\s*(\.\.\.)?\s*OK$/.test(u)) return false;
       return true;
     });
 }
@@ -190,15 +189,46 @@ export class Elm327 {
   }
 
   async configure(): Promise<void> {
-    for (const cmd of ['ATE0', 'ATL0', 'ATS1', 'ATH1', 'ATAT1']) await this.send(cmd);
+    await this.send('ATE0');
+    await this.send('ATL0');
+    // Old or cloned chips answer "?" to these; the parser copes with either setting.
+    await this.sendLenient('ATS1');
+    await this.send('ATH1');
+    await this.sendLenient('ATAT1');
     this.headers = true;
   }
 
-  async detectProtocol(): Promise<ProtocolInfo> {
-    await this.send('ATSP0');
-    await this.send('0100', 15000);
+  /** Select a protocol and check that an ECU really answers on it. */
+  private async tryProtocol(id: string, timeoutMs: number): Promise<ProtocolInfo> {
+    await this.send(`ATSP${id}`);
+    const res = await this.request('0100', timeoutMs);
+    if (!res.some((r) => r.data[0] === 0x41 || r.data[0] === 0x7f)) {
+      throw new ElmError('UNABLE_TO_CONNECT', '0100', 'No valid reply from the vehicle');
+    }
     const lines = await this.send('ATDPN');
     return protocolFromDpn(lines[0] ?? '');
+  }
+
+  /**
+   * Find the vehicle protocol. The adapter's automatic search runs first; if it fails, every protocol is
+   * tried one by one. `forced` (1-9) skips the search and uses only that protocol.
+   */
+  async detectProtocol(forced = '0', onTry?: (id: string) => void): Promise<ProtocolInfo> {
+    if (forced !== '0') return this.tryProtocol(forced, 15000);
+    try {
+      return await this.tryProtocol('0', 15000);
+    } catch (first) {
+      if (first instanceof ElmError && first.kind === 'NOT_OPEN') throw first;
+      for (const id of FALLBACK_PROTOCOLS) {
+        onTry?.(id);
+        try {
+          return await this.tryProtocol(id, ['6', '7', '8', '9'].includes(id) ? 4000 : 10000);
+        } catch (e) {
+          if (e instanceof ElmError && e.kind === 'NOT_OPEN') throw e;
+        }
+      }
+      throw first;
+    }
   }
 
   async readVoltage(): Promise<string | undefined> {

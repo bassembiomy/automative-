@@ -278,6 +278,7 @@ export function DiagnosticProvider({ children, simLatency }: ProviderProps) {
       const svc = new DiagnosticService(transport, {
         onLog: pushLog,
         timeoutMs: cur.settings.timeoutMs,
+        protocol: kind === 'simulator' ? '0' : cur.settings.protocol,
         resetDelayMs: kind === 'simulator' ? 0 : 500,
       });
       dispatch({ t: 'connecting' });

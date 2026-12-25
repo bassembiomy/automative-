@@ -47,7 +47,7 @@ export function ModulesPage() {
       <div className="page-head">
         <div>
           <h1>Modules</h1>
-          <p>Queries every module that answers standard UDS on the CAN bus (service 19 02).</p>
+          <p>Queries every module that answers standard UDS on the CAN bus (service 19 02) or the older KWP2000 (service 18).</p>
         </div>
         <Button variant="primary" onClick={() => void dx.scanModules()} disabled={dx.busy !== null} icon={dx.busy === 'modules' ? <Spinner size={16} /> : <ScanLine size={16} />}>
           {results ? 'Scan again' : 'Scan modules'}
@@ -100,7 +100,7 @@ export function ModulesPage() {
                 {r.dtcs.length > 0 && (
                   <div className="stack">
                     {r.dtcs.map((d) => (
-                      <CodeCard key={d.code + d.failureType} info={lookup(d.code, make)} extra={`-${d.failureType} · ${describeStatus(d.status).join(', ')}`} />
+                      <CodeCard key={d.code + d.failureType} info={lookup(d.code, make)} extra={`${d.failureType ? `-${d.failureType} · ` : ''}${describeStatus(d.status).join(', ')}`} />
                     ))}
                   </div>
                 )}

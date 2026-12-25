@@ -5,6 +5,8 @@ export type Theme = 'dark' | 'light';
 
 export interface Settings {
   baud: number;
+  /** ELM protocol number to force, '0' = automatic */
+  protocol: string;
   timeoutMs: number;
   imperial: boolean;
   showConsole: boolean;
@@ -15,6 +17,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   baud: DEFAULT_BAUD,
+  protocol: '0',
   timeoutMs: 3000,
   imperial: false,
   showConsole: false,
