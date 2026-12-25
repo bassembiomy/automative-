@@ -4,12 +4,14 @@ import { korean } from './korean';
 import { german } from './german';
 import { japanese } from './japanese';
 import { chinese } from './chinese';
+import { american } from './american';
+import { european } from './european';
 import type { DtcInfo, Section, Severity } from './types';
 
 export type { DtcInfo, Section, Severity } from './types';
-export { generic, korean, german, japanese, chinese };
+export { generic, korean, german, japanese, chinese, american, european };
 
-export const manufacturerEntries: DtcInfo[] = [...korean, ...german, ...japanese, ...chinese];
+export const manufacturerEntries: DtcInfo[] = [...korean, ...german, ...japanese, ...chinese, ...american, ...european];
 export const allEntries: DtcInfo[] = [...generic, ...manufacturerEntries];
 
 const byCode = new Map<string, DtcInfo[]>();
@@ -34,7 +36,11 @@ export function findAll(code: string): DtcInfo[] {
 
 const sameMake = (e: DtcInfo, make: string) => !!e.makes?.some((m) => m.toLowerCase() === make.toLowerCase());
 
-/** Lookup without synthesising a fallback. */
+/**
+ * Lookup without synthesising a fallback. A manufacturer-defined code means something else on every brand,
+ * so another brand's entry is never returned for a known make. Without a make, a manufacturer code is only
+ * returned when the database holds a single meaning for it.
+ */
 export function find(code: string, make?: string): DtcInfo | undefined {
   const entries = findAll(code);
   if (make) {
@@ -43,7 +49,7 @@ export function find(code: string, make?: string): DtcInfo | undefined {
   }
   const gen = entries.find((e) => !e.makes);
   if (gen) return gen;
-  return entries[0];
+  return !make && entries.length === 1 ? entries[0] : undefined;
 }
 
 const SUBSYSTEMS_P: Record<string, { label: string; tpl: keyof typeof TEMPLATES }> = {
@@ -121,7 +127,16 @@ export function buildFallback(rawCode: string): DtcInfo {
 
 /** Lookup order: make-specific, generic, fallback built from the code structure. */
 export function lookup(code: string, make?: string): DtcInfo {
-  return find(code, make) ?? buildFallback(code);
+  const hit = find(code, make);
+  if (hit) return hit;
+  const info = buildFallback(code);
+  const others = findAll(code);
+  if (others.length === 0) return info;
+  const list = others.map((e) => `${e.makes?.join('/')}: ${e.title}`).join('; ');
+  return {
+    ...info,
+    description: `${info.description} ${make ? `There is no verified ${make} definition in the database. On other brands it means` : 'Select the brand to get the right meaning. Known meanings'} - ${list}.`,
+  };
 }
 
 export interface SearchFilter {
@@ -152,5 +167,7 @@ export const stats = {
   german: german.length,
   japanese: japanese.length,
   chinese: chinese.length,
+  american: american.length,
+  european: european.length,
   total: allEntries.length,
 };

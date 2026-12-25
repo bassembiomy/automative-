@@ -1,22 +1,34 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, CircleX, FlaskConical, Minus, Plug, Usb } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, CircleX, FlaskConical, Minus, Plug, Usb, Bluetooth } from 'lucide-react';
 import { isWebSerialSupported } from '../obd/transport/SerialTransport';
-import { BAUD_RATES } from '../obd/transport/Transport';
+import { isBluetoothSupported } from '../obd/transport/BluetoothTransport';
+import { isWebUsbSupported } from '../obd/transport/WebUsbTransport';
+import { BAUD_RATES, type TransportKind } from '../obd/transport/Transport';
 import { SIM_VEHICLES } from '../obd/transport/simulatorVehicles';
 import { MAKES, REGIONS, makesByRegion, modelYears, type Region } from '../data/makes';
+import { SELECTABLE_PROTOCOLS } from '../obd/protocols';
 import { useDiagnostics } from '../state/DiagnosticContext';
 import { Button, Card, Notice, Spinner } from '../components/ui';
 
-type Adapter = 'serial' | 'simulator';
+const PICK: Record<TransportKind, string> = {
+  serial: 'Your browser will ask you to pick the serial port of the adapter.',
+  bluetooth: 'Your browser will ask you to pick the Bluetooth adapter. Switch Bluetooth on and close other car apps first.',
+  usb: 'Your browser will ask you to pick the USB adapter.',
+  simulator: '',
+};
 
 export function ConnectPage() {
   const dx = useDiagnostics();
   const navigate = useNavigate();
   const serialOk = isWebSerialSupported();
+  const bleOk = isBluetoothSupported();
+  // A phone lists no wired serial ports, so the USB adapter is driven directly.
+  const phone = /Android/i.test(navigator.userAgent);
+  const usbOk = isWebUsbSupported() && (phone || !serialOk);
   const [params] = useSearchParams();
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [adapter, setAdapter] = useState<Adapter>(serialOk && !params.get('sim') ? 'serial' : 'simulator');
+  const [adapter, setAdapter] = useState<TransportKind>(params.get('sim') ? 'simulator' : serialOk && !phone ? 'serial' : bleOk ? 'bluetooth' : serialOk ? 'serial' : 'simulator');
   const [simId, setSimId] = useState(SIM_VEHICLES[0].id);
   const years = modelYears();
   const { vehicle } = dx;
@@ -71,11 +83,11 @@ export function ConnectPage() {
       {step === 1 && (
         <Card>
           <h2>1. Choose an adapter</h2>
-          {!serialOk && (
+          {!serialOk && !bleOk && !usbOk && (
             <div style={{ marginBottom: 16 }}>
               <Notice kind="warn">
-                <strong>Web Serial is not available in this browser.</strong> USB adapters need Chrome or Edge on a desktop computer (Windows, macOS, Linux or ChromeOS).
-                You can still use the <strong>Simulator</strong> and the offline <strong>Code Lookup</strong>.
+                <strong>This browser cannot reach an adapter.</strong> Use Chrome or Edge on a computer, or Chrome on an Android phone. iPhone and iPad browsers do not allow it.
+                The <strong>Simulator</strong>, sound analysis, Tuning Studio and <strong>Code Lookup</strong> still work here.
               </Notice>
             </div>
           )}
@@ -83,12 +95,30 @@ export function ConnectPage() {
             <button type="button" className="option" aria-pressed={adapter === 'serial'} disabled={!serialOk} onClick={() => setAdapter('serial')}>
               <span className="ico"><Usb size={22} aria-hidden /></span>
               <span>
-                <strong>USB ELM327 adapter</strong>
+                <strong>{phone ? 'Classic Bluetooth adapter' : 'USB or paired Bluetooth adapter'}</strong>
                 <span className="muted" style={{ display: 'block' }}>
-                  OBDLink SX/EX, vLinker FS, FTDI or CH340 clones. {serialOk ? 'Browser supported.' : 'Browser not supported.'}
+                  {phone ? 'ELM327 and OBDLink adapters with a pairing code (often 1234). Pair them in the phone settings first.' : 'OBDLink SX/EX, vLinker FS, FTDI or CH340 clones, and Bluetooth adapters with a COM port.'} {serialOk ? 'Browser supported.' : 'Browser not supported.'}
                 </span>
               </span>
             </button>
+            <button type="button" className="option" aria-pressed={adapter === 'bluetooth'} disabled={!bleOk} onClick={() => setAdapter('bluetooth')}>
+              <span className="ico"><Bluetooth size={22} aria-hidden /></span>
+              <span>
+                <strong>Bluetooth LE adapter</strong>
+                <span className="muted" style={{ display: 'block' }}>
+                  OBDLink CX, vLinker MC+/FD+, Veepeak BLE and similar, on phone or computer. No pairing needed. {bleOk ? 'Browser supported.' : 'Browser not supported.'}
+                </span>
+              </span>
+            </button>
+            {usbOk && (
+              <button type="button" className="option" aria-pressed={adapter === 'usb'} onClick={() => setAdapter('usb')}>
+                <span className="ico"><Usb size={22} aria-hidden /></span>
+                <span>
+                  <strong>USB adapter with OTG cable</strong>
+                  <span className="muted" style={{ display: 'block' }}>Adapters with an FTDI, CP210x or CH340 chip, connected to an Android phone.</span>
+                </span>
+              </button>
+            )}
             <button type="button" className="option" aria-pressed={adapter === 'simulator'} onClick={() => setAdapter('simulator')}>
               <span className="ico"><FlaskConical size={22} aria-hidden /></span>
               <span>
@@ -98,8 +128,9 @@ export function ConnectPage() {
             </button>
           </div>
 
-          {adapter === 'serial' && serialOk && (
-            <div className="field" style={{ marginTop: 16, maxWidth: 280 }}>
+          {adapter !== 'simulator' && (
+            <div className="grid cols-2" style={{ marginTop: 16 }}>
+            {adapter !== 'bluetooth' && <div className="field">
               <label htmlFor="baud">Baud rate</label>
               <select id="baud" className="select" value={dx.settings.baud} onChange={(e) => dx.updateSettings({ baud: Number(e.target.value) })}>
                 {BAUD_RATES.map((b) => (
@@ -107,6 +138,16 @@ export function ConnectPage() {
                 ))}
               </select>
               <span className="muted" style={{ fontSize: 13 }}>Most ELM327 clones use 38400. OBDLink and vLinker often use 115200 or 500000.</span>
+            </div>}
+            <div className="field">
+              <label htmlFor="protocol">Vehicle protocol</label>
+              <select id="protocol" className="select" value={dx.settings.protocol} onChange={(e) => dx.updateSettings({ protocol: e.target.value })}>
+                {SELECTABLE_PROTOCOLS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.id === '0' ? 'Automatic (recommended)' : p.name}</option>
+                ))}
+              </select>
+              <span className="muted" style={{ fontSize: 13 }}>Automatic also tries every protocol one by one if the adapter&apos;s own search fails.</span>
+            </div>
             </div>
           )}
 
@@ -189,8 +230,8 @@ export function ConnectPage() {
           <h2>3. Connect</h2>
           {dx.status === 'disconnected' && (
             <p className="muted" style={{ marginBottom: 12 }}>
-              {adapter === 'serial'
-                ? 'Your browser will ask you to pick the serial port of the adapter. Ignition ON, engine OFF is fine.'
+              {adapter !== 'simulator'
+                ? `${PICK[adapter]} Ignition ON, engine OFF is fine.`
                 : `Simulator: ${SIM_VEHICLES.find((v) => v.id === simId)?.label}.`}
             </p>
           )}
@@ -212,7 +253,7 @@ export function ConnectPage() {
             <div style={{ marginTop: 16 }}>
               <Notice kind="err">
                 <strong>Could not connect.</strong> {dx.error}
-                <div className="muted" style={{ marginTop: 4 }}>Check the ignition is ON, the adapter is seated in the OBD2 port, and the baud rate matches the adapter (try 38400, then 115200).</div>
+                <div className="muted" style={{ marginTop: 4 }}>Check the ignition is ON, the adapter is seated in the OBD2 port{adapter === 'bluetooth' ? ', and no other app uses the adapter.' : ', and the baud rate matches the adapter (try 38400, then 115200).'}</div>
               </Notice>
             </div>
           )}
@@ -229,7 +270,7 @@ export function ConnectPage() {
             {connected ? (
               <Button variant="primary" onClick={() => navigate('/')} icon={<ArrowRight size={16} />}>Go to dashboard</Button>
             ) : (
-              <Button variant="primary" onClick={() => void go()} disabled={connecting} icon={connecting ? <Spinner size={16} /> : adapter === 'serial' ? <Plug size={16} /> : <CircleAlert size={16} style={{ display: 'none' }} />}>
+              <Button variant="primary" onClick={() => void go()} disabled={connecting} icon={connecting ? <Spinner size={16} /> : adapter !== 'simulator' ? <Plug size={16} /> : <CircleAlert size={16} style={{ display: 'none' }} />}>
                 {connecting ? 'Connecting…' : dx.status === 'error' ? 'Try again' : 'Connect'}
               </Button>
             )}

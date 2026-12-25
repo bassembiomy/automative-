@@ -24,7 +24,7 @@ export class SerialTransport implements Transport {
   }
 
   async open(): Promise<void> {
-    if (!navigator.serial) throw new Error('Web Serial is not available in this browser. Use Chrome or Edge on desktop.');
+    if (!navigator.serial) throw new Error('Web Serial is not available in this browser. Use Chrome or Edge.');
     this.port = await navigator.serial.requestPort();
     await this.port.open({ baudRate: this.baudRate });
     if (!this.port.readable || !this.port.writable) throw new Error('Serial port is not readable/writable');

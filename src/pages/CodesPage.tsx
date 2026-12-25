@@ -28,7 +28,7 @@ export function CodesPage() {
       <div className="stack">
         <div className="page-head"><h1>Trouble codes</h1></div>
         <EmptyState icon={<Plug size={28} />} title="Not connected" action={<Link className="btn primary" to="/connect">Connect an adapter</Link>}>
-          Connect your USB adapter or the simulator to read stored, pending and permanent codes. You can look up any code offline on the Code Lookup page.
+          Connect your adapter or the simulator to read stored, pending and permanent codes. You can look up any code offline on the Code Lookup page.
         </EmptyState>
       </div>
     );

@@ -28,7 +28,7 @@ export function DashboardPage() {
         <div className="card hero stack" style={{ padding: 28 }}>
           <h1 style={{ fontSize: 28 }}>Read, understand and clear your car&apos;s trouble codes</h1>
           <p className="muted" style={{ maxWidth: 680 }}>
-            AutoScan talks to a USB ELM327 adapter through your browser (Chrome or Edge). It explains every code in plain language, works for 2002+ Korean, German, Japanese and Chinese cars (including MG) and keeps a local history.
+            AutoScan talks to a USB or Bluetooth ELM327 adapter through your browser, on a computer or an Android phone. It explains every code in plain language, helps you find the cause, and keeps a local history. It covers makes from Korea, Germany, Japan, China, America, Europe and more.
           </p>
           <div className="actions">
             <Button variant="primary" onClick={() => navigate('/connect')} icon={<Plug size={16} />} disabled={status === 'connecting'}>Connect an adapter</Button>
@@ -38,7 +38,7 @@ export function DashboardPage() {
         </div>
         <div className="grid cols-3">
           <Card><h2>1. Plug in</h2><p className="muted">Insert the adapter into the OBD2 port under the dashboard and turn the ignition ON.</p></Card>
-          <Card><h2>2. Connect</h2><p className="muted">Pick the USB port in your browser. The protocol and VIN are detected automatically.</p></Card>
+          <Card><h2>2. Connect</h2><p className="muted">Pick the adapter in your browser. The protocol and VIN are detected automatically.</p></Card>
           <Card><h2>3. Understand</h2><p className="muted">Each code gets a plain-language explanation, causes, fixes and a can-I-drive answer.</p></Card>
         </div>
       </div>

@@ -1,0 +1,15 @@
+/** Meaning of the failure type byte (last part of codes like C0035-11), ISO 14229-1 / SAE J2012-DA. */
+const TYPES: Record<string, string> = {
+  '01': 'general electrical failure', '02': 'general signal failure', '04': 'system internal failure', '05': 'programming failure', '06': 'algorithm based failure', '07': 'mechanical failure', '08': 'bus signal or message failure', '09': 'component failure',
+  '11': 'short to ground', '12': 'short to battery', '13': 'open circuit', '14': 'short to ground or open circuit', '15': 'short to battery or open circuit', '16': 'voltage too low', '17': 'voltage too high', '18': 'current too low', '19': 'current too high', '1A': 'resistance too low', '1B': 'resistance too high', '1C': 'voltage out of range', '1D': 'current out of range', '1E': 'resistance out of range', '1F': 'intermittent circuit',
+  '21': 'signal amplitude too low', '22': 'signal amplitude too high', '23': 'signal stuck low', '24': 'signal stuck high', '25': 'wrong signal shape', '26': 'signal changes too slowly', '27': 'signal changes too fast', '28': 'signal zero point out of range', '29': 'signal invalid', '2A': 'signal stuck in range', '2B': 'signal cross coupled', '2F': 'signal erratic',
+  '31': 'no signal', '36': 'signal frequency too low', '37': 'signal frequency too high', '38': 'signal frequency incorrect', '39': 'too few pulses', '3A': 'too many pulses',
+  '41': 'checksum failure', '42': 'memory failure', '44': 'data memory failure', '45': 'program memory failure', '46': 'calibration memory failure', '47': 'watchdog failure', '48': 'supervision software failure', '49': 'internal electronic failure', '4A': 'wrong component installed', '4B': 'over temperature',
+  '51': 'not programmed', '52': 'not activated', '53': 'deactivated', '54': 'missing calibration', '55': 'not configured', '56': 'incompatible configuration', '57': 'incompatible software',
+  '61': 'signal calculation failure', '62': 'signal comparison failure', '63': 'protection time-out', '64': 'signal not plausible', '65': 'too few signal events', '66': 'too many signal events', '67': 'signal incorrect after event',
+  '71': 'actuator stuck', '72': 'actuator stuck open', '73': 'actuator stuck closed', '74': 'actuator slipping', '75': 'emergency position not reachable', '76': 'wrong mounting position', '77': 'commanded position not reachable', '78': 'alignment or adjustment incorrect', '79': 'mechanical linkage failure', '7A': 'fluid leak or seal failure', '7B': 'fluid level too low',
+  '81': 'invalid data received', '82': 'message counter incorrect', '83': 'message protection value incorrect', '84': 'signal below allowed range', '85': 'signal above allowed range', '86': 'signal invalid', '87': 'message missing', '88': 'bus off',
+  '92': 'incorrect operation', '93': 'no operation', '94': 'unexpected operation', '95': 'incorrect assembly', '96': 'component internal failure', '97': 'operation blocked', '98': 'over temperature',
+};
+
+export const failureTypeText = (byte: string): string | undefined => TYPES[byte.toUpperCase()];

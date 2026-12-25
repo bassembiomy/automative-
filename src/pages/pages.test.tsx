@@ -76,7 +76,7 @@ describe('LookupPage', () => {
     await user.type(screen.getByLabelText(/Code or keyword/), 'P0301');
     expect((await screen.findAllByText('Cylinder 1 Misfire Detected')).length).toBeGreaterThan(0);
     await user.clear(screen.getByLabelText(/Code or keyword/));
-    await user.type(screen.getByLabelText(/Code or keyword/), 'P0999');
+    await user.type(screen.getByLabelText(/Code or keyword/), 'P0FFF');
     expect(await screen.findByText(/not in the database/i)).toBeInTheDocument();
   });
 });
@@ -84,10 +84,10 @@ describe('LookupPage', () => {
 describe('ConnectPage', () => {
   it('explains the Web Serial requirement but still offers the simulator', () => {
     render(withApi(fakeApi({ status: 'disconnected', scan: null, info: null }), <ConnectPage />, '/connect'));
-    expect(screen.getByText(/Web Serial is not available/)).toBeInTheDocument();
+    expect(screen.getByText(/This browser cannot reach an adapter/)).toBeInTheDocument();
     expect(screen.getByText(/Chrome or Edge/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Try the simulator/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /USB ELM327 adapter/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /USB or paired Bluetooth adapter/ })).toBeDisabled();
   });
 
   it('lets the user pick a region and make in step 2', async () => {

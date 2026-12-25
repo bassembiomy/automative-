@@ -28,7 +28,7 @@ class FixedTransport implements Transport {
 
 describe('ELM327 driver with the simulator', () => {
   it('runs the init sequence and detects the protocol for every preset', async () => {
-    const expected: Record<string, string> = { '6': 'CAN', '5': 'KWP', '3': '9141' };
+    const expected: Record<string, string> = { '6': 'CAN', '7': '29 bit', '5': 'KWP', '3': '9141' };
     for (const v of SIM_VEHICLES) {
       const svc = makeService(v.id);
       const steps: string[] = [];
@@ -135,6 +135,28 @@ describe('ELM327 driver with the simulator', () => {
     expect(again.find((r) => r.module.tx === '7D2')?.dtcs).toHaveLength(1);
   });
 
+  it('scans modules on 29-bit CAN cars, with UDS and KWP2000, and keeps normal requests working', async () => {
+    const svc = makeService('accord-2014');
+    await svc.connect();
+    const results = await svc.scanModules('Honda');
+    expect(results.every((r) => r.module.tx.length === 8)).toBe(true);
+    const abs = results.find((r) => r.module.tx === '18DA28F1');
+    // C0040 has only "test not completed" bits set: it is not a fault
+    expect(abs?.dtcs.map((d) => d.code)).toEqual(['C0035']);
+    const srs = results.find((r) => r.module.tx === '18DA53F1');
+    expect(srs?.dtcs).toEqual([{ code: 'B0001', failureType: '', status: 0x89 }]);
+    expect((await svc.readAllCodes()).stored.map((d) => d.code)).toEqual(['P0301']);
+    expect((await svc.clearModule(srs!.module)).ok).toBe(true);
+    expect((await svc.scanModules('Honda')).find((r) => r.module.tx === '18DA53F1')?.dtcs).toHaveLength(0);
+    expect((await svc.readAllCodes()).stored).toHaveLength(1);
+  });
+
+  it('forces a protocol chosen by the user', async () => {
+    const mk = (protocol: string) => new DiagnosticService(new SimulatorTransport('corolla-2004', fast), { resetDelayMs: 0, protocol });
+    expect((await mk('3').connect()).protocol.id).toBe('3');
+    await expect(mk('6').connect()).rejects.toMatchObject({ kind: 'UNABLE_TO_CONNECT' });
+  });
+
   it('refuses module scan on K-line cars', async () => {
     const svc = makeService('sorento-2006');
     await svc.connect();
@@ -178,6 +200,46 @@ describe('ELM327 error mapping', () => {
     await expect(elm.send('0100')).rejects.toBeInstanceOf(ElmError);
     await expect(elm.send('0100')).rejects.toMatchObject({ kind: 'NO_DATA', command: '0100' });
     await expect(elm.requestOrEmpty('0100')).resolves.toEqual([]);
+  });
+
+  /** Adapter whose automatic search fails; only `good` works when selected explicitly. */
+  const pickyAdapter = (good: string) => {
+    const cbs = new Set<(c: string) => void>();
+    const sent: string[] = [];
+    let sel = '0';
+    const t: Transport = {
+      kind: 'simulator', isOpen: true, open: async () => {}, close: async () => {},
+      onData: (cb) => { cbs.add(cb); return () => cbs.delete(cb); },
+      write: async (data) => {
+        const cmd = data.trim();
+        sent.push(cmd);
+        let reply = 'OK';
+        if (cmd.startsWith('ATSP')) sel = cmd.slice(4);
+        else if (cmd === 'ATDPN') reply = sel;
+        else if (cmd === '0100') reply = sel === good ? '48 6B 10 41 00 BE 3E B8 11 CC' : 'SEARCHING...UNABLE TO CONNECT';
+        setTimeout(() => cbs.forEach((c) => c(`${reply}\r\r>`)), 0);
+      },
+    };
+    return { t, sent };
+  };
+
+  it('tries every protocol when the automatic search fails', async () => {
+    const { t, sent } = pickyAdapter('3');
+    const tried: string[] = [];
+    const p = await new Elm327(t).detectProtocol('0', (id) => tried.push(id));
+    expect(p.name).toMatch(/9141/);
+    expect(tried).toEqual(['6', '8', '7', '9', '5', '4', '3']);
+    expect(sent[0]).toBe('ATSP0');
+  });
+
+  it('reports the original error when no protocol works', async () => {
+    const { t } = pickyAdapter('none');
+    await expect(new Elm327(t).detectProtocol()).rejects.toMatchObject({ kind: 'UNABLE_TO_CONNECT' });
+  });
+
+  it('keeps data or errors printed on the same line as the search banner', () => {
+    expect(cleanLines('SEARCHING...7E8 06 41 00 BE 3F A8 13\r', '0100')).toEqual(['7E8 06 41 00 BE 3F A8 13']);
+    expect(detectError(cleanLines('SEARCHING...UNABLE TO CONNECT\r', '0100'), '0100')?.kind).toBe('UNABLE_TO_CONNECT');
   });
 
   it('times out when the adapter never answers', async () => {

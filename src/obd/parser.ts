@@ -97,7 +97,9 @@ export function parseResponse(lines: string[], opts: ParseOptions = {}): EcuResp
     } else if (tokens.length >= 5) {
       // K-line / J1850: format, target, source, data..., checksum
       const bytes = tokens.map((t) => parseInt(t, 16));
-      out.push({ ecu: tokens[2], data: bytes.slice(3, -1) });
+      // ISO 14230 (KWP): a format byte of 80/C0 has no length bits, so a separate length byte follows the source address.
+      const extraLen = (bytes[0] === 0x80 || bytes[0] === 0xc0) && bytes[3] === bytes.length - 5;
+      out.push({ ecu: tokens[2], data: bytes.slice(extraLen ? 4 : 3, -1) });
     }
   }
 
@@ -109,6 +111,8 @@ export function parseResponse(lines: string[], opts: ParseOptions = {}): EcuResp
 
 function handleCan(ecu: string, bytes: number[], out: EcuResponse[], pending: Map<string, Pending>): void {
   if (bytes.length === 0 || bytes.some((b) => Number.isNaN(b))) return;
+  // BMW extended addressing: replies on 6xx start with the tester address F1, which is no valid frame type.
+  if (ecu.length === 3 && ecu[0] === '6' && bytes[0] === 0xf1) bytes = bytes.slice(1);
   const pci = bytes[0];
   const type = pci >> 4;
   if (type === 0) {

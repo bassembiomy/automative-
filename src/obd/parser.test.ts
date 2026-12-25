@@ -85,3 +85,10 @@ describe('parseResponse', () => {
     expect(parseResponse(['7E804410C1AF8'])).toEqual([{ ecu: '7E8', data: [0x41, 0x0c, 0x1a, 0xf8] }]);
   });
 });
+
+describe('KWP frames with a separate length byte', () => {
+  it('skips the length byte after the source address', () => {
+    expect(parseResponse(['80 F1 11 06 41 00 BE 3E B8 11 8C'])).toEqual([{ ecu: '11', data: [0x41, 0x00, 0xbe, 0x3e, 0xb8, 0x11] }]);
+    expect(parseResponse(['86 F1 11 41 00 BE 3E B8 11 8C'])[0].data[0]).toBe(0x41);
+  });
+});

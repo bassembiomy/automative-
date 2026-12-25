@@ -1,6 +1,7 @@
 import type { FreezeFrame } from './freezeFrame';
 import type { ProtocolInfo } from './protocols';
 import type { UdsDtc } from './uds';
+import type { TransportKind } from './transport/Transport';
 import type { ModuleDef } from './modules';
 
 export type DtcKind = 'stored' | 'pending' | 'permanent';
@@ -28,7 +29,7 @@ export interface ConnectionInfo {
   protocol: ProtocolInfo;
   supportedPids: number[];
   vin?: string;
-  transport: 'serial' | 'simulator';
+  transport: TransportKind;
 }
 
 export type ModuleStatus = 'ok' | 'no-response' | 'error';

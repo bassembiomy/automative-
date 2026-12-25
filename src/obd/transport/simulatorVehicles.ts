@@ -11,6 +11,10 @@ export interface SimModule {
   tx: string;
   rx: string;
   dtcs: { code: string; ftb: number; status: number }[];
+  /** answers KWP2000 service 18 instead of UDS 19 (typical for 2004-2010 cars) */
+  kwp?: boolean;
+  /** BMW extended addressing target */
+  target?: string;
 }
 
 export interface FreezeSpec {
@@ -26,9 +30,9 @@ export interface SimVehicle {
   model: string;
   year: number;
   /** ELM protocol number */
-  protocol: '3' | '5' | '6';
+  protocol: '3' | '5' | '6' | '7';
   vin: string;
-  /** OBD ECU identifiers: CAN response ids (7E8, 7E9) or K-line source addresses (10, 11) */
+  /** OBD ECU identifiers: CAN response ids (7E8, 7E9, or 18DAF110 on 29-bit CAN) or K-line source addresses (10, 11) */
   obdEcus: string[];
   stored: SimDtc[];
   pending: SimDtc[];
@@ -43,6 +47,12 @@ export interface SimVehicle {
   /** bias added to the long-term fuel trim to make the data look believable for the faults */
   ltft: number;
   note: string;
+  /** km stored in modules, by request id; 'obd' is the standard PID A6 */
+  odometer?: Record<string, number>;
+  /** VIN stored in a module when it differs from the car (used part) */
+  foreignVin?: Record<string, string>;
+  /** the engine computer answers ReadMemoryByAddress with the demo calibration file */
+  openMemory?: boolean;
 }
 
 const withCheck = (vin: string): string => vin.slice(0, 8) + computeCheckDigit(vin.slice(0, 8) + '0' + vin.slice(9)) + vin.slice(9);
@@ -67,6 +77,7 @@ export const SIM_VEHICLES: SimVehicle[] = [
       { name: 'Body control (BCM)', tx: '770', rx: '778', dtcs: [{ code: 'U0100', ftb: 0x00, status: 0x08 }] },
     ],
     supportedPids: BASE_PIDS, mil: true, pad: 0x00, ltft: 6.3,
+    odometer: { '7C6': 142380 },
     note: 'Catalyst efficiency, lean bank 1, pending misfire; ABS wheel-speed and SRS faults in other modules.',
   },
   {
@@ -99,6 +110,8 @@ export const SIM_VEHICLES: SimVehicle[] = [
       { name: 'Airbag (SRS)', tx: '715', rx: '77F', dtcs: [] },
     ],
     supportedPids: BASE_PIDS, mil: true, pad: 0x55, ltft: 3.1,
+    odometer: { '714': 187420 }, openMemory: true,
+    foreignVin: { '713': 'WVWZZZ1KZBW654321' },
     note: 'Turbo underboost, intake flap, DSG pressure sensor (second OBD ECU 7E9), plus ABS and gateway modules.',
   },
   {
@@ -127,6 +140,8 @@ export const SIM_VEHICLES: SimVehicle[] = [
     freeze: { dtc: 'P0302', values: { 0x04: 55.3, 0x05: 90, 0x06: 4.7, 0x07: 8.6, 0x0b: 72, 0x0c: 1860, 0x0d: 45, 0x0f: 36, 0x11: 33.3 } },
     modules: [
       { name: 'Hybrid / battery control', tx: '7E2', rx: '7EA', dtcs: [] },
+      { name: 'Stability control (DSC)', tx: '6F1', rx: '629', target: '29', dtcs: [{ code: 'C0040', ftb: 0x13, status: 0x2f }, { code: 'C0035', ftb: 0x64, status: 0x08 }] },
+      { name: 'Instrument cluster (KOMBI)', tx: '6F1', rx: '660', target: '60', dtcs: [] },
     ],
     supportedPids: BASE_PIDS, mil: true, pad: 0xaa, ltft: 8.6,
     note: 'Cylinder 2 misfire with random misfires and a pending lean code.',
@@ -156,8 +171,26 @@ export const SIM_VEHICLES: SimVehicle[] = [
     permanent: [{ code: 'P0299' }],
     freeze: { dtc: 'P0299', values: { 0x04: 71.5, 0x05: 91, 0x06: 3.1, 0x07: 7.0, 0x0b: 118, 0x0c: 3250, 0x0d: 84, 0x0f: 38, 0x11: 64.3 } },
     modules: [],
-    supportedPids: BASE_PIDS, mil: true, pad: 0x00, ltft: 7.0,
+    supportedPids: [...BASE_PIDS, 0xa6], mil: true, pad: 0x00, ltft: 7.0,
+    odometer: { obd: 61250.4 },
     note: 'Turbo underboost with a cylinder 2 misfire and a pending lean code (intake leak after the turbo).',
+  },
+  {
+    id: 'accord-2014',
+    label: '2014 Honda Accord (CAN 29-bit)',
+    make: 'Honda', model: 'Accord', year: 2014, protocol: '7',
+    vin: withCheck('1HGCR2F50EA123456'),
+    obdEcus: ['18DAF110'],
+    stored: [{ code: 'P0301' }],
+    pending: [],
+    permanent: [{ code: 'P0301' }],
+    freeze: { dtc: 'P0301', values: { 0x04: 24.3, 0x05: 89, 0x06: 1.6, 0x07: 2.3, 0x0b: 34, 0x0c: 740, 0x0d: 0, 0x0f: 32, 0x11: 13.7 } },
+    modules: [
+      { name: 'ABS / stability control', tx: '18DA28F1', rx: '18DAF128', dtcs: [{ code: 'C0035', ftb: 0x01, status: 0x2f }, { code: 'C0040', ftb: 0x01, status: 0x50 }] },
+      { name: 'Airbag (SRS)', tx: '18DA53F1', rx: '18DAF153', kwp: true, dtcs: [{ code: 'B0001', ftb: 0, status: 0xe0 }] },
+    ],
+    supportedPids: BASE_PIDS, mil: true, pad: 0x00, ltft: 2.3,
+    note: 'Cylinder 1 misfire on a car with 29-bit CAN addressing; ABS answers UDS and the airbag module KWP2000.',
   },
 ];
 
