@@ -77,6 +77,7 @@ src/
       chinese.ts            MG / Chery / Geely / BYD / Great Wall-Haval / Changan / JAC (brand notes on SAE codes)
       index.ts              lookup(code, make?) → DtcInfo | fallback built from code structure
     makes.ts                makes grouped by region, with WMI prefixes
+  vibration/                decode.ts, fft.ts, analyze.ts (order analysis), chart.ts (fault signatures), synth.ts (simulated sounds)
   state/
     DiagnosticContext.tsx   connection state, vehicle, codes, live data, log
     history.ts              localStorage persistence (try/catch-wrapped)
@@ -88,6 +89,7 @@ src/
     CodeDetail (drawer)     full explanation for one code
     ModulesPage.tsx         module scan results per ECU (CAN only; explains limits on K-line cars)
     LiveDataPage.tsx        selectable PIDs, gauges and sparklines, polling rate
+    VibrationPage.tsx       upload a recording, amplitude spectrum, findings and troubleshooting chart
     LookupPage.tsx          offline search by code or keyword, filter by section and brand
     HistoryPage.tsx         saved scans, export JSON, print report
     SettingsPage.tsx        baud rate, timeouts, units (metric/imperial), raw console toggle
@@ -132,7 +134,7 @@ Must handle all these formats, each covered by unit tests:
 - Mode 01 PID 01: MIL bit (A7) and DTC count (A0-6).
 
 ### 3.5 Module scan (`uds.ts`, `modules.ts`)
-- Only on CAN protocols (ATDPN 6–9). On K-line cars the UI explains that this needs a manufacturer tool and shows only the engine-ECU data reachable through OBD2.
+- Only on CAN protocols (ATDPN 6–9), 11 and 29 bit. Modules that reject UDS `19` are read with KWP2000 `18`. On K-line cars the UI explains that this needs a manufacturer tool and shows only the engine-ECU data reachable through OBD2.
 - For each candidate address: `ATSH <tx>`, `ATCRA <rx>`, send `19 02 FF`. A positive response is `59 02 <mask> [DTC(3 bytes) status]…`. UDS DTCs are 3 bytes: the first 2 bytes map to the P/C/B/U code, the 3rd byte is the failure type (shown as `-XX`).
 - Candidate addresses:
   - Standard OBD range 7E0–7E7 (all brands).

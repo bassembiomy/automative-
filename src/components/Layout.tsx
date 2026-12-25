@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Activity, Cpu, Gauge as GaugeIcon, History, LayoutDashboard, Moon, Plug, Search, Settings, Sun, TriangleAlert, Unplug, X } from 'lucide-react';
+import { Activity, AudioLines, Cpu, Gauge as GaugeIcon, History, LayoutDashboard, Moon, Plug, Search, Settings, Sun, TriangleAlert, Unplug, X } from 'lucide-react';
 import { useDiagnostics } from '../state/DiagnosticContext';
 import { ConsoleLog } from './ConsoleLog';
 import { Button } from './ui';
@@ -9,6 +9,7 @@ const NAV = [
   { to: '/codes', label: 'Trouble Codes', short: 'Codes', icon: TriangleAlert },
   { to: '/modules', label: 'Modules', short: 'Modules', icon: Cpu },
   { to: '/live', label: 'Live Data', short: 'Live', icon: Activity },
+  { to: '/vibration', label: 'Sound & Vibration', short: 'Sound', icon: AudioLines },
   { to: '/lookup', label: 'Code Lookup', short: 'Lookup', icon: Search },
   { to: '/history', label: 'History', short: 'History', icon: History },
   { to: '/settings', label: 'Settings', short: 'Settings', icon: Settings },
