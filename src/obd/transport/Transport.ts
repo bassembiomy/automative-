@@ -1,5 +1,7 @@
+export type TransportKind = 'serial' | 'bluetooth' | 'usb' | 'simulator';
+
 export interface Transport {
-  readonly kind: 'serial' | 'simulator';
+  readonly kind: TransportKind;
   open(): Promise<void>;
   close(): Promise<void>;
   /** raw ASCII, caller appends "\r" */

@@ -1,11 +1,14 @@
-import { useId, useMemo, useRef, useState } from 'react';
-import { AudioLines, Car, ChevronDown, FileAudio, FlaskConical, Upload } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AudioLines, Car, ChevronDown, FileAudio, FlaskConical, Mic, Save, Square, Trash2, Upload } from 'lucide-react';
 import { useDiagnostics } from '../state/DiagnosticContext';
 import { Button, Card, EmptyState, Notice, SeverityPill, Spinner } from '../components/ui';
 import { SpectrumChart, type SpectrumMarker } from '../components/SpectrumChart';
 import { analyze, aWeighting, isMoving, orderLabel, tyreCircumference, type Analysis, type Conditions, type Finding, type Situation } from '../vibration/analyze';
 import { CHART, type Rates } from '../vibration/chart';
 import { decodeFile, type Recording } from '../vibration/decode';
+import { CLOSE, loadLibrary, nearest, removeReference, saveReference, type Reference } from '../vibration/library';
+import { MODEL_CLASSES, MODEL_QUALITY, type ModelClass } from '../vibration/model';
+import { canRecord, startRecording, type ActiveRecording } from '../vibration/record';
 import { synthesize, type SynthKind } from '../vibration/synth';
 
 interface Form {
@@ -124,6 +127,82 @@ function FindingCard({ finding, rank, defaultOpen }: { finding: Finding; rank: n
   );
 }
 
+const CLASS_LABEL: Record<ModelClass, string> = { healthy: 'Normal running', misfire: 'Misfire', tappet: 'Tappet / valve noise', belt: 'Drive belt noise' };
+const pct = (v: number) => `${Math.round(v * 100)} %`;
+
+/** What the model trained on real cars says, with its measured reliability. */
+function ModelCard({ model }: { model: NonNullable<Analysis['model']> }) {
+  const q = MODEL_QUALITY;
+  return (
+    <Card>
+      <h2>Comparison with real cars</h2>
+      {model.known ? (
+        <>
+          <div className="stack" style={{ gap: 8 }}>
+            {MODEL_CLASSES.map((c) => (
+              <div key={c} className="meter">
+                <span>{CLASS_LABEL[c]}</span>
+                <div className="progress" aria-hidden><div style={{ width: pct(model.probs[c]) }} /></div>
+                <span className="mono">{pct(model.probs[c])}</span>
+              </div>
+            ))}
+          </div>
+          <p className="muted" style={{ marginTop: 12 }}>{pct(model.agreement)} of the 3-second sections agree.</p>
+        </>
+      ) : <p>This recording sounds unlike anything the model was trained on, so it gives no verdict.</p>}
+      <p className="muted" style={{ marginTop: 8 }}>
+        Trained on {q.recordings} recordings of idling engines. In tests on recordings it had not heard, it found {pct(q.caught.tappet)} of tappet noises, {pct(q.caught.belt)} of belt noises and only {pct(q.caught.misfire)} of misfires. It wrongly reported a fault on {pct(q.falseAlarm.phone)} of normal phone recordings.
+      </p>
+    </Card>
+  );
+}
+
+/** Recordings with a confirmed cause, kept on this device and compared with every new recording. */
+function LibraryCard({ features, car }: { features?: number[]; car: string }) {
+  const [list, setList] = useState<Reference[]>(loadLibrary);
+  const [label, setLabel] = useState<Reference['label']>('healthy');
+  const [name, setName] = useState(car);
+  const [saved, setSaved] = useState(false);
+  const close = features ? nearest(features, list) : [];
+  const title = (l: Reference['label']) => (l === 'healthy' ? 'Healthy' : CHART.find((r) => r.id === l)?.title ?? l);
+  return (
+    <Card>
+      <h2>Your confirmed recordings</h2>
+      <p className="muted" style={{ marginBottom: 12 }}>Save a recording when the repair has confirmed the cause, or while the car is healthy. New recordings are compared with them. Only measured values are stored, not the sound.</p>
+      {features && !saved && close.length > 0 && (
+        <ul className="steps" style={{ marginBottom: 12 }}>
+          {close.map(({ ref, distance }) => <li key={ref.id}><strong>{title(ref.label)}</strong>, {ref.car || 'unnamed car'}: {distance < CLOSE ? 'sounds nearly the same' : distance < 2 * CLOSE ? 'sounds similar' : 'sounds different'}</li>)}
+        </ul>
+      )}
+      {features && !saved && (
+        <div className="vib-form">
+          <div className="field"><label htmlFor="l-cause">Confirmed cause</label>
+            <select id="l-cause" className="select" value={label} onChange={(e) => setLabel(e.target.value as Reference['label'])}>
+              <option value="healthy">Healthy car</option>
+              {CHART.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
+            </select></div>
+          <div className="field"><label htmlFor="l-car">Car</label><input id="l-car" className="input" value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div className="wide"><Button icon={<Save size={16} />} onClick={() => { setList(saveReference({ label, car: name.trim(), features })); setSaved(true); }}>Save as confirmed</Button></div>
+        </div>
+      )}
+      {saved && <Notice kind="ok">Saved. It is used for the next recordings.</Notice>}
+      {list.length === 0 ? !features && <p className="muted">Nothing saved yet.</p> : (
+        <details style={{ marginTop: 12 }}>
+          <summary>{list.length} saved</summary>
+          <ul className="plain">
+            {list.map((r) => (
+              <li key={r.id} className="row nowrap" style={{ justifyContent: 'space-between' }}>
+                <span>{title(r.label)}{r.car && `, ${r.car}`} <span className="muted">{new Date(r.time).toLocaleDateString()}</span></span>
+                <button type="button" className="btn ghost sm icon-btn" aria-label={`Delete ${title(r.label)} ${r.car}`} onClick={() => setList(removeReference(r.id))}><Trash2 size={16} /></button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Card>
+  );
+}
+
 function Results({ result, name }: { result: Analysis; name: string }) {
   const [view, setView] = useState<'low' | 'high'>('low');
   const [weighted, setWeighted] = useState(false);
@@ -153,6 +232,7 @@ function Results({ result, name }: { result: Analysis; name: string }) {
         {findings.map((f, i) => <FindingCard key={f.fault.id} finding={f} rank={i + 1} defaultOpen={i === 0 && f.match !== 'weak'} />)}
         {findings.length > 0 && <p className="muted">The match describes how well the sound fits the signature. It is not a probability: confirm with the listed checks before replacing parts.</p>}
       </section>
+      {result.model && <ModelCard model={result.model} />}
       <Card>
         <h2>Amplitude spectrum</h2>
         <div className="row" style={{ marginBottom: 12 }}>
@@ -205,7 +285,7 @@ function Results({ result, name }: { result: Analysis; name: string }) {
 const fMaxHigh = (r: Analysis) => Math.ceil(r.high[r.high.length - 1].freq / 1000);
 
 export function VibrationPage() {
-  const { live, scan } = useDiagnostics();
+  const { live, scan, vehicle } = useDiagnostics();
   const liveRpm = live.values[0x0c];
   const liveSpeed = live.values[0x0d];
   const [form, setForm] = useState<Form>(START);
@@ -216,6 +296,16 @@ export function VibrationPage() {
   const [result, setResult] = useState<{ data: Analysis; key: string; id: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const job = useRef(0);
+  const mic = useRef<ActiveRecording | null>(null);
+  const [recording, setRecording] = useState<number | null>(null);
+
+  useEffect(() => () => mic.current?.cancel(), []);
+  const isRecording = recording !== null;
+  useEffect(() => {
+    if (!isRecording) return;
+    const t = window.setInterval(() => setRecording((s) => (s === null ? null : s + 1)), 1000);
+    return () => window.clearInterval(t);
+  }, [isRecording]);
 
   const codes = useMemo(() => [...new Set([...(scan?.stored ?? []), ...(scan?.pending ?? [])].map((c) => c.code))], [scan]);
   const moving = isMoving(form.situation);
@@ -254,6 +344,23 @@ export function VibrationPage() {
     void run(() => decodeFile(file), form);
   };
 
+  const toggleMic = async () => {
+    try {
+      if (mic.current) {
+        const active = mic.current;
+        mic.current = null;
+        setRecording(null);
+        onFile(await active.stop());
+      } else {
+        setError(null);
+        mic.current = await startRecording();
+        setRecording(0);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const onSample = (s: (typeof SAMPLES)[number]) => {
     const f = { ...START, ...s.form };
     setForm(f);
@@ -269,7 +376,7 @@ export function VibrationPage() {
       <div className="page-head">
         <div>
           <h1>Sound &amp; vibration</h1>
-          <p>Upload a recording of the car. The amplitude spectrum is compared with rotation speeds to show where a fault may come from. The file stays on this device.</p>
+          <p>Record the car here or upload a recording. The amplitude spectrum is compared with rotation speeds to show where a fault may come from. The file stays on this device.</p>
         </div>
       </div>
 
@@ -347,11 +454,12 @@ export function VibrationPage() {
         </Card>
 
         <Card>
-          <h2>2. Upload the recording</h2>
+          <h2>2. Record or upload</h2>
           <div className="stack">
             <input ref={fileRef} type="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.opus,.flac,.webm,.mp4" className="sr-only" tabIndex={-1} aria-label="Audio file" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
             <div className="row">
-              <Button variant="primary" icon={<Upload size={16} />} disabled={busy} onClick={() => fileRef.current?.click()}>Upload recording</Button>
+              <Button variant="primary" icon={<Upload size={16} />} disabled={busy || isRecording} onClick={() => fileRef.current?.click()}>Upload recording</Button>
+              {canRecord() && <Button variant={isRecording ? 'danger' : 'default'} icon={isRecording ? <Square size={16} /> : <Mic size={16} />} disabled={busy || (isRecording && recording < 3)} onClick={() => void toggleMic()}>{isRecording ? `Stop (${recording} s)` : 'Record now'}</Button>}
               {rec && !busy && (stale || !result) && <Button onClick={() => void run(() => rec, form)}>Analyse again</Button>}
               {busy && <Spinner label="Analysing" />}
             </div>
@@ -380,6 +488,8 @@ export function VibrationPage() {
       {result && rec ? <Results key={result.id} result={result.data} name={rec.name} /> : !busy && !error && (
         <EmptyState icon={<AudioLines size={28} />} title="No recording yet">Fill in how the sound was recorded, then upload it.</EmptyState>
       )}
+
+      <LibraryCard key={`lib-${result?.id ?? 0}`} features={rec?.simulated ? undefined : result?.data.model?.features} car={[vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ')} />
 
       <Card>
         <h2>Troubleshooting chart</h2>

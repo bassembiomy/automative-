@@ -1,15 +1,20 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Activity, AudioLines, Cpu, Gauge as GaugeIcon, History, LayoutDashboard, Moon, Plug, Search, Settings, Sun, TriangleAlert, Unplug, X } from 'lucide-react';
+import { Activity, AudioLines, ChartSpline, Cpu, Ellipsis, Gauge as GaugeIcon, History, LayoutDashboard, Moon, Plug, Route, Search, Settings, Sun, TriangleAlert, Unplug, Wrench, X } from 'lucide-react';
 import { useDiagnostics } from '../state/DiagnosticContext';
 import { ConsoleLog } from './ConsoleLog';
 import { Button } from './ui';
 
+/** `main` items stay in the bottom bar on phones, the others move to the More sheet. */
 const NAV = [
-  { to: '/', label: 'Dashboard', short: 'Home', icon: LayoutDashboard, end: true },
-  { to: '/codes', label: 'Trouble Codes', short: 'Codes', icon: TriangleAlert },
+  { to: '/', label: 'Dashboard', short: 'Home', icon: LayoutDashboard, end: true, main: true },
+  { to: '/codes', label: 'Trouble Codes', short: 'Codes', icon: TriangleAlert, main: true },
+  { to: '/repair', label: 'Repair Assistant', short: 'Repair', icon: Wrench, main: true },
   { to: '/modules', label: 'Modules', short: 'Modules', icon: Cpu },
-  { to: '/live', label: 'Live Data', short: 'Live', icon: Activity },
+  { to: '/live', label: 'Live Data', short: 'Live', icon: Activity, main: true },
   { to: '/vibration', label: 'Sound & Vibration', short: 'Sound', icon: AudioLines },
+  { to: '/tuning', label: 'Tuning Studio', short: 'Tuning', icon: ChartSpline },
+  { to: '/mileage', label: 'Mileage Check', short: 'Mileage', icon: Route },
   { to: '/lookup', label: 'Code Lookup', short: 'Lookup', icon: Search },
   { to: '/history', label: 'History', short: 'History', icon: History },
   { to: '/settings', label: 'Settings', short: 'Settings', icon: Settings },
@@ -33,6 +38,7 @@ export function ConnectionPill() {
 export function Layout() {
   const { status, vehicle, scan, disconnect, settings, updateSettings, notice, dismissNotice } = useDiagnostics();
   const navigate = useNavigate();
+  const [more, setMore] = useState(false);
   const count = scan ? scan.stored.length : 0;
   const name = [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(' ');
   const connected = status === 'connected';
@@ -49,8 +55,8 @@ export function Layout() {
           </div>
         </div>
         <nav className="nav" aria-label="Main">
-          {NAV.map(({ to, label, short, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} aria-label={label}>
+          {NAV.map(({ to, label, short, icon: Icon, end, main }) => (
+            <NavLink key={to} to={to} end={end} aria-label={label} className={({ isActive }) => `${isActive ? 'active' : ''} ${main ? '' : 'desk-item'}`} onClick={() => setMore(false)}>
               <Icon size={20} aria-hidden />
               <span className="nav-label">
                 <span className="desk-only">{label}</span>
@@ -59,7 +65,18 @@ export function Layout() {
               {to === '/codes' && connected && count > 0 && <span className="badge-dot" aria-label={`${count} codes`}>{count}</span>}
             </NavLink>
           ))}
+          <button type="button" className="more-btn" aria-expanded={more} aria-controls="more-sheet" onClick={() => setMore((v) => !v)}>
+            <Ellipsis size={20} aria-hidden />
+            More
+          </button>
         </nav>
+        {more && (
+          <div id="more-sheet" className="more-sheet">
+            {NAV.filter((n) => !n.main).map(({ to, label, icon: Icon }) => (
+              <NavLink key={to} to={to} onClick={() => setMore(false)}><Icon size={20} aria-hidden /> {label}</NavLink>
+            ))}
+          </div>
+        )}
         <div className="sidebar-foot">Not affiliated with any vehicle manufacturer.</div>
       </aside>
       <div className="main">

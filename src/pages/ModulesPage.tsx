@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { CircleCheck, CircleX, Cpu, Plug, ScanLine, Trash2, TriangleAlert } from 'lucide-react';
 import { lookup } from '../data/dtc';
 import { isCanProtocol } from '../obd/protocols';
+import { failureTypeText } from '../obd/failureTypes';
+import { moduleKey } from '../obd/modules';
 import { describeStatus } from '../obd/uds';
 import type { ModuleResult } from '../obd/types';
 import { useDiagnostics } from '../state/DiagnosticContext';
@@ -79,7 +81,7 @@ export function ModulesPage() {
           </p>
           <div className="stack">
             {results.map((r) => (
-              <Card key={r.module.tx}>
+              <Card key={moduleKey(r.module)}>
                 <div className="row" style={{ justifyContent: 'space-between', marginBottom: r.dtcs.length ? 12 : 0 }}>
                   <div className="row" style={{ gap: 10 }}>
                     {r.status === 'ok' ? <CircleCheck size={20} color="var(--sev-low)" aria-hidden /> : r.status === 'error' ? <TriangleAlert size={20} color="var(--mil)" aria-hidden /> : <CircleX size={20} color="var(--muted)" aria-hidden />}
@@ -100,7 +102,7 @@ export function ModulesPage() {
                 {r.dtcs.length > 0 && (
                   <div className="stack">
                     {r.dtcs.map((d) => (
-                      <CodeCard key={d.code + d.failureType} info={lookup(d.code, make)} extra={`${d.failureType ? `-${d.failureType} · ` : ''}${describeStatus(d.status).join(', ')}`} />
+                      <CodeCard key={d.code + d.failureType} info={lookup(d.code, make)} extra={`${d.failureType ? `-${d.failureType}${failureTypeText(d.failureType) ? ` ${failureTypeText(d.failureType)}` : ''} · ` : ''}${describeStatus(d.status).join(', ')}`} />
                     ))}
                   </div>
                 )}

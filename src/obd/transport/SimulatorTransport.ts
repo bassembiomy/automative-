@@ -2,6 +2,8 @@ import type { Transport } from './Transport';
 import { SIM_VEHICLES, type SimDtc, type SimModule, type SimVehicle, findSimVehicle } from './simulatorVehicles';
 import { buildSupportedBitmap, encodePid } from '../pids';
 import { encodeDtc } from '../dtc';
+import { ODOMETER_SOURCES } from '../odometer';
+import { demoCalibration } from '../../tuning/demo';
 
 export interface SimulatorOptions {
   /** [min, max] artificial latency per command in ms. Default [20, 60]. */
@@ -32,6 +34,7 @@ interface UdsModule {
   /** engine / transmission modules mirror the OBD ECU code lists */
   obdIndex?: number;
   kwp?: boolean;
+  target?: string;
 }
 
 /**
@@ -65,6 +68,7 @@ export class SimulatorTransport implements Transport {
   private headers = false;
   private header = '7DF';
   private cra: string | null = null;
+  private target?: string;
   private protocolSel = '0';
   private searched = false;
 
@@ -165,6 +169,7 @@ export class SimulatorTransport implements Transport {
     this.headers = false;
     this.header = this.functional;
     this.cra = null;
+    this.target = undefined;
     this.protocolSel = '0';
     this.searched = false;
   }
@@ -216,6 +221,7 @@ export class SimulatorTransport implements Transport {
       this.header = this.vehicle.protocol === '7' ? `18${h.padStart(6, '0')}` : h.padStart(3, '0');
       return ok;
     }
+    if (at.startsWith('CEA')) { this.target = at.slice(3) || undefined; return ok; }
     if (at.startsWith('CRA')) { this.cra = at.slice(3) || null; return ok; }
     if (at === 'AR') { this.cra = null; return ok; }
     if (/^(AT|CAF|ST|PC|BD|CF|CM|FC|IB|IIA|KW|M|NL|R|SW|SI|CV|CP|FCSH|FCSD|FCSM|SS|JE|TA|V|CEA|CS|AL|BI|DM1|RA|RD|SD|PP|PPS|SR|SPB|WM)/.test(at)) return ok;
@@ -261,7 +267,7 @@ export class SimulatorTransport implements Transport {
 
     // UDS on a specific module
     if (can && (sid === 0x19 || sid === 0x14 || sid === 0x18)) {
-      const mod = this.modules.find((m) => m.tx === this.header);
+      const mod = this.addressed();
       if (!mod) return out;
       if (mod.kwp) {
         if (sid === 0x19) return [{ ecu: mod.rx, payload: [0x7f, 0x19, 0x11] }];
@@ -282,10 +288,12 @@ export class SimulatorTransport implements Transport {
       return [{ ecu: mod.rx, payload: [0x54] }];
     }
 
+    if (can && (sid === 0x22 || sid === 0x23 || sid === 0x10)) return this.identification(req);
+
     // Standard OBD services: functional address, or physical addresses of the OBD ECUs
     let targets: number[] = v.obdEcus.map((_, i) => i);
     if (can && this.header !== this.functional) {
-      const mod = this.modules.find((m) => m.tx === this.header);
+      const mod = this.addressed();
       if (!mod || mod.obdIndex === undefined) return out;
       targets = [mod.obdIndex];
     }
@@ -349,7 +357,10 @@ export class SimulatorTransport implements Transport {
       case 0x09: {
         const pid = req[1];
         if (pid === 0x00) {
-          out.push({ ecu: v.obdEcus[0], payload: [0x49, 0x00, 0x40, 0x00, 0x00, 0x00] });
+          out.push({ ecu: v.obdEcus[0], payload: [0x49, 0x00, 0x54, 0x00, 0x00, 0x00] });
+        } else if (can && (pid === 0x04 || pid === 0x06)) {
+          const id = `SIM${v.year}${v.id.toUpperCase()}`.replace(/[^A-Z0-9]/g, '').slice(0, 16).padEnd(16, '\0');
+          out.push({ ecu: v.obdEcus[0], payload: [0x49, pid, 0x01, ...(pid === 0x04 ? Array.from(id).map((c) => c.charCodeAt(0)) : [0x5a, 0x17, 0xc3, 0x2e])] });
         } else if (pid === 0x02) {
           const chars = Array.from(v.vin).map((c) => c.charCodeAt(0));
           if (can) {
@@ -367,6 +378,38 @@ export class SimulatorTransport implements Transport {
         break;
     }
     return out;
+  }
+
+  private addressed(): UdsModule | undefined {
+    return this.modules.find((m) => m.tx === this.header && m.target === this.target);
+  }
+
+  private identification(req: number[]): { ecu: string; payload: number[] }[] {
+    const v = this.vehicle;
+    const ascii = (t: string) => Array.from(t).map((c) => c.charCodeAt(0));
+    const odo = ODOMETER_SOURCES.find((s) => s.module.tx === this.header && v.odometer?.[s.module.tx] !== undefined);
+    const mod = this.addressed();
+    const ecu = mod?.rx ?? odo?.module.rx;
+    if (!ecu) return [];
+    const no = (nrc: number) => [{ ecu, payload: [0x7f, req[0], nrc] }];
+    if (req[0] === 0x10) return [{ ecu, payload: [0x50, req[1]] }];
+    if (req[0] === 0x23) {
+      if (!v.openMemory || mod?.obdIndex !== 0) return no(0x33);
+      if (req[1] !== 0x14 || req.length !== 7) return no(0x13);
+      const at = ((req[2] << 24) | (req[3] << 16) | (req[4] << 8) | req[5]) >>> 0;
+      const mem = demoCalibration().data;
+      return at + req[6] > mem.length ? no(0x31) : [{ ecu, payload: [0x63, ...mem.subarray(at, at + req[6])] }];
+    }
+    const did = `${hex2(req[1])}${hex2(req[2])}`;
+    const ok = (d: number[]) => [{ ecu, payload: [0x62, req[1], req[2], ...d] }];
+    if (odo && did === odo.did) {
+      const km = v.odometer![odo.module.tx];
+      const bytes = [(km >> 16) & 0xff, (km >> 8) & 0xff, km & 0xff];
+      return ok(did === 'B002' ? [0xe0, 0, 0, 0, 0xff, 0xb2, ...bytes, 0, 0, 0] : bytes);
+    }
+    if (did === 'F190') return ok(ascii(v.foreignVin?.[this.header] ?? v.vin));
+    if (mod?.obdIndex === 0 && did === 'F188') return ok(ascii('DEMO-SW-0001'));
+    return no(0x31);
   }
 
   private udsDtcs(mod: UdsModule): { code: string; ftb: number; status: number }[] {
@@ -407,14 +450,20 @@ export class SimulatorTransport implements Transport {
 
   private mode01(pid: number): number[] | undefined {
     const v = this.vehicle;
-    if (pid === 0x00 || pid === 0x20 || pid === 0x40 || pid === 0x60) {
+    if (pid === 0x00 || pid === 0x20 || pid === 0x40 || pid === 0x60 || pid === 0x80 || pid === 0xa0) {
       return buildSupportedBitmap(pid, v.supportedPids);
     }
     if (pid === 0x01) {
       const count = this.stored.length;
-      return [(this.mil && count > 0 ? 0x80 : 0) | (count & 0x7f), 0x07, 0xe5, 0x00];
+      // The self-tests start again after codes are cleared.
+      const recent = this.clearedAt > this.startedAt && this.now() - this.clearedAt < 120_000;
+      return [(this.mil && count > 0 ? 0x80 : 0) | (count & 0x7f), 0x07, 0xe5, recent ? 0xe1 : 0x00];
     }
     if (!v.supportedPids.includes(pid)) return undefined;
+    if (pid === 0xa6) {
+      const n = Math.round((v.odometer?.obd ?? 0) * 10);
+      return [(n >>> 24) & 0xff, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+    }
     const t = this.clock();
     const val = this.live(t)[pid];
     return val === undefined ? undefined : encodePid(pid, val);
@@ -464,6 +513,14 @@ export class SimulatorTransport implements Transport {
     const sep = this.spaces ? ' ' : '';
     if (isCan(v)) {
       const head = this.headers ? (ecu.length === 8 && this.spaces ? ecu.replace(/(..)(?=.)/g, '$1 ') : ecu) + sep : '';
+      if (this.headers && ecu.length === 3 && ecu[0] === '6') {
+        // BMW: the tester address F1 takes the first byte of every frame.
+        const put = (a: number[]) => head + this.fmt([0xf1, ...a, ...Array<number>(7 - a.length).fill(0xff)]);
+        if (payload.length <= 6) return [put([payload.length, ...payload])];
+        const out = [put([0x10 | (payload.length >> 8), payload.length & 0xff, ...payload.slice(0, 5)])];
+        for (let i = 5, seq = 1; i < payload.length; i += 6, seq++) out.push(put([0x20 | (seq & 0x0f), ...payload.slice(i, i + 6)]));
+        return out;
+      }
       const pad = (arr: number[]) => {
         const a = [...arr];
         while (a.length < 8) a.push(v.pad);

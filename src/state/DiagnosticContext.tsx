@@ -3,7 +3,9 @@ import { DiagnosticService } from '../obd/service';
 import { SerialTransport } from '../obd/transport/SerialTransport';
 import { SimulatorTransport } from '../obd/transport/SimulatorTransport';
 import { findSimVehicle } from '../obd/transport/simulatorVehicles';
-import type { Transport } from '../obd/transport/Transport';
+import type { Transport, TransportKind } from '../obd/transport/Transport';
+import { BluetoothTransport } from '../obd/transport/BluetoothTransport';
+import { WebUsbTransport } from '../obd/transport/WebUsbTransport';
 import type { LogDirection } from '../obd/elm327';
 import type { ModuleDef } from '../obd/modules';
 import { decodeVin } from '../obd/vin';
@@ -15,7 +17,7 @@ import { clearStoredHistory, entryFromScan, loadHistory, persistHistory, type Hi
 import { readJson, writeJson } from './storage';
 
 export type ConnStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
-export type Busy = 'codes' | 'clear' | 'modules' | 'clear-module' | null;
+export type Busy = 'codes' | 'clear' | 'modules' | 'clear-module' | 'request' | null;
 
 export interface VehicleSelection {
   region: Region;
@@ -63,7 +65,7 @@ export interface DiagnosticState {
 }
 
 export interface DiagnosticApi extends DiagnosticState {
-  connect: (kind: 'serial' | 'simulator', simId?: string) => Promise<boolean>;
+  connect: (kind: TransportKind, simId?: string) => Promise<boolean>;
   disconnect: () => Promise<void>;
   refreshCodes: () => Promise<void>;
   clearCodes: () => Promise<boolean>;
@@ -78,6 +80,8 @@ export interface DiagnosticApi extends DiagnosticState {
   deleteHistory: (id: string) => void;
   clearHistory: () => void;
   dismissNotice: () => void;
+  /** Run a longer read on the connected car. Undefined when it failed (a message is shown) or nothing is connected. */
+  request: <T>(what: string, fn: (svc: DiagnosticService) => Promise<T>) => Promise<T | undefined>;
 }
 
 const STEP_LABELS: Record<ConnectStepId, string> = {
@@ -266,14 +270,14 @@ export function DiagnosticProvider({ children, simLatency }: ProviderProps) {
   );
 
   const connect = useCallback(
-    async (kind: 'serial' | 'simulator', simId?: string): Promise<boolean> => {
+    async (kind: TransportKind, simId?: string): Promise<boolean> => {
       const cur = stateRef.current;
       if (cur.status === 'connecting') return false;
       let transport: Transport;
       if (kind === 'simulator') {
         transport = new SimulatorTransport(simId ?? 'elantra-2015', simLatency ? { latencyMs: simLatency } : undefined);
       } else {
-        transport = new SerialTransport(cur.settings.baud);
+        transport = kind === 'bluetooth' ? new BluetoothTransport() : kind === 'usb' ? new WebUsbTransport(cur.settings.baud) : new SerialTransport(cur.settings.baud);
       }
       const svc = new DiagnosticService(transport, {
         onLog: pushLog,
@@ -380,6 +384,23 @@ export function DiagnosticProvider({ children, simLatency }: ProviderProps) {
     [fail],
   );
 
+  const request = useCallback(
+    async <T,>(what: string, fn: (svc: DiagnosticService) => Promise<T>): Promise<T | undefined> => {
+      const svc = serviceRef.current;
+      if (!svc || stateRef.current.busy) return undefined;
+      dispatch({ t: 'busy', busy: 'request' });
+      try {
+        return await fn(svc);
+      } catch (e) {
+        fail(e, what);
+        return undefined;
+      } finally {
+        dispatch({ t: 'busy', busy: null });
+      }
+    },
+    [fail],
+  );
+
   const setVehicle = useCallback((v: Partial<VehicleSelection>) => {
     dispatch({ t: 'vehicle', v });
     writeJson(VEHICLE_KEY, { ...stateRef.current.vehicle, ...v });
@@ -408,7 +429,7 @@ export function DiagnosticProvider({ children, simLatency }: ProviderProps) {
           } catch {
             // transient adapter errors: keep polling, unless the port went away (unplugged)
             if (!svc.transport.isOpen && !cancelled) {
-              dispatch({ t: 'notice', n: { kind: 'err', text: 'The adapter connection was lost. Check the USB cable and reconnect.' } });
+              dispatch({ t: 'notice', n: { kind: 'err', text: 'The adapter connection was lost. Check the adapter and reconnect.' } });
               void disconnectRef.current();
               break;
             }
@@ -486,6 +507,7 @@ export function DiagnosticProvider({ children, simLatency }: ProviderProps) {
       clearCodes,
       scanModules,
       clearModule,
+      request,
       setVehicle,
       setLive,
       updateSettings,
@@ -496,7 +518,7 @@ export function DiagnosticProvider({ children, simLatency }: ProviderProps) {
       clearHistory,
       dismissNotice: () => dispatch({ t: 'notice', n: null }),
     }),
-    [state, connect, disconnect, refreshCodesInner, clearCodes, scanModules, clearModule, setVehicle, setLive, updateSettings, sendRaw, saveScan, deleteHistory, clearHistory],
+    [state, connect, disconnect, refreshCodesInner, clearCodes, scanModules, clearModule, request, setVehicle, setLive, updateSettings, sendRaw, saveScan, deleteHistory, clearHistory],
   );
 
   return <DiagnosticContext.Provider value={api}>{children}</DiagnosticContext.Provider>;

@@ -8,6 +8,8 @@ export interface ModuleDef {
   tx: string;
   /** Response CAN id in hex: 3 digits (11-bit) or 8 digits (29-bit) */
   rx: string;
+  /** target byte for BMW extended addressing: all requests use 6F1, the first data byte selects the module */
+  target?: string;
 }
 
 /** Standard OBD-II range 7E0-7E7 (responses 7E8-7EF). */
@@ -77,6 +79,18 @@ const TOYOTA: ModuleDef[] = [
   { name: 'Airbag (SRS)', section: 'Body', tx: '780', rx: '788' },
 ];
 
+const bmw = (target: string, name: string, section: ModuleDef['section']): ModuleDef => ({ name, section, tx: '6F1', rx: `6${target}`, target });
+/** BMW and Mini from about 2007 (D-CAN / F series gateway). */
+const BMW: ModuleDef[] = [
+  bmw('12', 'Engine (DME / DDE)', 'Powertrain'),
+  bmw('18', 'Transmission (EGS)', 'Powertrain'),
+  bmw('29', 'Stability control (DSC)', 'Chassis'),
+  bmw('30', 'Power steering (EPS)', 'Chassis'),
+  bmw('01', 'Airbag (ACSM / MRS)', 'Body'),
+  bmw('40', 'Car access / body (CAS / FEM)', 'Body'),
+  bmw('60', 'Instrument cluster (KOMBI)', 'Body'),
+];
+
 /**
  * Brand-specific extras. Addresses are common but not universal - modules that do not answer
  * standard UDS are simply reported as "not responding".
@@ -89,6 +103,12 @@ const EXTRAS: Record<string, ModuleDef[]> = {
   Audi: VAG,
   Skoda: VAG,
   Seat: VAG,
+  Cupra: VAG,
+  Bentley: VAG,
+  Lamborghini: VAG,
+  BMW,
+  Mini: BMW,
+  Mercury: FORD_MAZDA,
   Porsche: VAG,
   Toyota: TOYOTA,
   Lexus: TOYOTA,
@@ -111,6 +131,9 @@ export function candidateModules(make?: string, extended = false): ModuleDef[] {
 export function regionOfMake(make?: string): Region | undefined {
   return make ? findMake(make)?.region : undefined;
 }
+
+/** Unique per module; BMW modules share one request identifier. */
+export const moduleKey = (m: ModuleDef): string => `${m.tx}/${m.rx}`;
 
 /** Friendly name for an OBD response ECU id like 7E8. */
 export function ecuLabel(ecu: string): string {

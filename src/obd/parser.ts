@@ -111,6 +111,8 @@ export function parseResponse(lines: string[], opts: ParseOptions = {}): EcuResp
 
 function handleCan(ecu: string, bytes: number[], out: EcuResponse[], pending: Map<string, Pending>): void {
   if (bytes.length === 0 || bytes.some((b) => Number.isNaN(b))) return;
+  // BMW extended addressing: replies on 6xx start with the tester address F1, which is no valid frame type.
+  if (ecu.length === 3 && ecu[0] === '6' && bytes[0] === 0xf1) bytes = bytes.slice(1);
   const pci = bytes[0];
   const type = pci >> 4;
   if (type === 0) {

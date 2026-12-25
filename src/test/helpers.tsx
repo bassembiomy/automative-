@@ -47,6 +47,7 @@ export function fakeApi(overrides: Partial<DiagnosticState> = {}, fns: Partial<D
     deleteHistory: vi.fn(),
     clearHistory: vi.fn(),
     dismissNotice: vi.fn(),
+    request: vi.fn().mockResolvedValue(undefined),
     ...fns,
   };
 }

@@ -31,7 +31,12 @@ const NRC: Record<number, string> = {
   0x13: 'Incorrect message length',
   0x22: 'Conditions not correct',
   0x31: 'Request out of range',
+  0x24: 'Request sequence error',
   0x33: 'Security access denied',
+  0x35: 'Invalid key',
+  0x70: 'Upload/download not accepted',
+  0x7e: 'Not available in this session',
+  0x7f: 'Service not available in this session',
   0x78: 'Response pending',
 };
 
