@@ -68,7 +68,7 @@ export function synthesize(kind: SynthKind, c: Conditions, rate = 44100, seconds
     case 'detonation': hits(f * fo, 6500, 0.3, 0.0015); break;
     case 'exhaust-leak': noise(0.12, 1, (t) => 0.5 + 0.5 * Math.cos(2 * Math.PI * f * fo * t)); break;
     case 'rattle': hits(13.7, 2600, 0.4, 0.003, 0.9); break;
-    case 'air-leak': noise(0.15, 1); break;
+    case 'air-leak': noise(0.6, 1); break;
     case 'belt-squeal': tone(2350, 0.15); break;
     case 'accessory-whine': tone(437, 0.12); break;
     case 'high-whine': tone(7200, 0.08); break;

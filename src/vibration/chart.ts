@@ -140,7 +140,7 @@ export const CHART: ChartRow[] = [
     codes: /^P017[14]$|^P050[57]$|^P0299$|^P2279$|^P218[79]$|^P2177$/,
   },
   {
-    id: 'belt-squeal', title: 'Belt squeal', group: 'Accessories', severity: 'medium',
+    id: 'belt-squeal', title: 'Drive belt noise (squeal, chirp, slip)', group: 'Accessories', severity: 'medium',
     signature: 'Single strong tone about 1000-4500 Hz, often at cold start or when steering',
     expected: none,
     causes: ['Worn, glazed or wet accessory belt', 'Weak belt tensioner', 'Misaligned or seizing pulley (alternator, A/C, pump)'],

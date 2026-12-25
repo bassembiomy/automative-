@@ -1,4 +1,5 @@
 import { amplitudeSpectrum, bandEnvelope, decimate, type Spectrum } from './fft';
+import { classify, MODEL_MIN, type ModelResult } from './model';
 import { CHART_MAP, type ChartRow, type FaultId, type Rates } from './chart';
 
 export type Situation = 'idle' | 'revving' | 'accelerating' | 'cruising' | 'coasting' | 'braking' | 'turning';
@@ -49,6 +50,8 @@ export interface Analysis {
   low: { freq: number; db: number }[];
   high: { freq: number; db: number }[];
   findings: Finding[];
+  /** second opinion of the trained model; undefined when it does not apply (driving, electric, poor recording) */
+  model?: ModelResult;
   warnings: string[];
 }
 
@@ -261,8 +264,9 @@ export function analyze(input: ArrayLike<number>, sampleRate: number, c: Conditi
   };
   const hz = (f: number) => `${f < 100 ? f.toFixed(1) : Math.round(f)} Hz`;
   const pct = (v: number) => `${Math.round(v * 100)} %`;
-  const midImp = ramp(midEnv.impulse, 1.9, 3.5);
-  const highImp = ramp(highEnv.impulse, 1.9, 3.5);
+  // Limits set on 400 real recordings of normally running cars: 95 % stay below 4.0 (mid) and 4.5-5.7 (high).
+  const midImp = ramp(midEnv.impulse, 3.2, 6);
+  const highImp = ramp(highEnv.impulse, 3.6, 6.8);
   let rhythm = 0; // strongest regular impact pattern, used to separate irregular rattles
 
   if (rates.crank) {
@@ -302,13 +306,16 @@ export function analyze(input: ArrayLike<number>, sampleRate: number, c: Conditi
     const midShare = midEnv.impulse / (midEnv.impulse + highEnv.impulse);
     const slow = (r: { half: number; one: number }) => Math.max(r.half, r.one);
     const rhythmText = (r: { half: number; one: number }) => (r.half > 0.5 * r.one ? `every second crank turn (${hz(f / 2)})` : `once per crank turn (${hz(f)})`);
-    add('rod-knock', midImp * ramp(slow(mid), 0.05, 0.25) * ramp(midShare, 0.35, 0.55), `Impacts in the 300-2500 Hz band repeat ${rhythmText(mid)}`, `Impact strength ${midEnv.impulse.toFixed(1)}x the background (steady sound: about 1.5x)`);
-    add('valve-tick', highImp * ramp(slow(hi), 0.05, 0.25) * ramp(1 - midShare, 0.4, 0.6), `Clicks above 2500 Hz repeat ${rhythmText(hi)}`, `Click strength ${highEnv.impulse.toFixed(1)}x the background`);
+    add('rod-knock', midImp * ramp(slow(mid), 0.05, 0.25) * ramp(midShare, 0.35, 0.55), `Impacts in the 300-2500 Hz band repeat ${rhythmText(mid)}`, `Impact strength ${midEnv.impulse.toFixed(1)}x the background (normally running cars: 2-4x)`);
+    // Several ticking valves together repeat at the firing frequency; under load that pattern means spark knock instead.
+    const tick = c.fuel === 'petrol' && c.situation !== 'accelerating' ? Math.max(slow(hi), hi.fire) : slow(hi);
+    add('valve-tick', highImp * ramp(tick, 0.05, 0.25) * ramp(1 - midShare, 0.4, 0.6), `Clicks above 2500 Hz repeat ${tick > slow(hi) ? `at the firing frequency (${hz(fo * f)})` : rhythmText(hi)}`, `Click strength ${highEnv.impulse.toFixed(1)}x the background`);
     const onlyFire = ramp(hi.fire, 0.05, 0.25) * (1 - ramp(slow(hi) / Math.max(hi.fire, 1e-9), 0.4, 1));
     const fireText = `High-frequency bursts repeat at the firing frequency (${hz(fo * f)})`;
-    if (c.fuel === 'diesel') add('diesel-knock', Math.min(0.5, highImp * onlyFire), fireText, 'Normal diesel noise has the same pattern: compare the loudness with a healthy car');
+    if (c.fuel === 'diesel') add('diesel-knock', Math.min(0.38, highImp * onlyFire), fireText, 'Normal diesel noise has the same pattern: compare the loudness with a healthy car');
     else if (c.situation === 'accelerating') add('detonation', highImp * onlyFire, fireText, 'Recorded under load');
-    add('exhaust-leak', Math.min(0.6, ramp(hi.fire, 0.12, 0.35) * onlyFire * (1 - 0.5 * highImp)), `Hiss above 2500 Hz pulses at the firing frequency (${hz(fo * f)}), depth ${pct(hi.fire)}`);
+    // Every diesel pulses like this at the firing frequency, so only petrol engines are judged.
+    if (c.fuel !== 'diesel') add('exhaust-leak', Math.min(0.6, ramp(hi.fire, 0.35, 0.65) * onlyFire * (1 - 0.5 * highImp)), `Hiss above 2500 Hz pulses at the firing frequency (${hz(fo * f)}), depth ${pct(hi.fire)}`);
   }
 
   if (rates.wheel) {
@@ -388,7 +395,24 @@ export function analyze(input: ArrayLike<number>, sampleRate: number, c: Conditi
   if (cnt) {
     const share = hf / all;
     const flat = Math.exp(logSum / cnt) / (linSum / cnt + 1e-20);
-    add('air-leak', Math.min(0.7, ramp(share, 0.15, 0.45) * ramp(flat, 0.25, 0.6) * (1 - ramp(rhythm, 0.05, 0.2)) * (1 - highImp)), `${pct(share)} of the sound energy is steady hiss between 3 and 10 kHz`);
+    add('air-leak', Math.min(0.7, ramp(share, 0.45, 0.65) * ramp(flat, 0.35, 0.6) * (1 - ramp(rhythm, 0.05, 0.2)) * (1 - highImp)), `${pct(share)} of the sound energy is steady hiss between 3 and 10 kHz`);
+  }
+
+  // ---- trained model ---------------------------------------------------------------------------
+  const model = engineOn && !moving && sampleRate >= 16000 && n >= 3 * sampleRate ? classify(x, sampleRate) : undefined;
+  if (model?.known) {
+    const text = (q: number, what: string) => `Trained model: ${pct(q)} similar to real recordings of ${what}`;
+    const second = (id: FaultId, q: number, max: number, what: string) => {
+      if (q < MODEL_MIN) return;
+      const s = Math.min(max, 0.45 + (q - MODEL_MIN));
+      const old = found.get(id);
+      // Two independent methods that agree are worth more than either alone.
+      if (old && old.score >= 0.2) found.set(id, { score: 1 - (1 - old.score) * (1 - s), evidence: [...old.evidence, text(q, what)] });
+      else add(id, s, text(q, what));
+    };
+    second('misfire', model.probs.misfire, 0.5, 'misfiring engines (the least reliable class: confirm with a code scan)');
+    second('valve-tick', model.probs.tappet, 0.75, 'engines with tappet noise');
+    second('belt-squeal', model.probs.belt, 0.75, 'worn or slipping drive belts');
   }
 
   // ---- result ----------------------------------------------------------------------------------
@@ -427,7 +451,7 @@ export function analyze(input: ArrayLike<number>, sampleRate: number, c: Conditi
     crest: peak / total,
     peaks: topPeaks(low, rates),
     low: toPoints(low, 250, 500), high: toPoints(high, Math.min(10000, sampleRate * 0.45), 500),
-    findings, warnings,
+    findings, model, warnings,
   };
 }
 

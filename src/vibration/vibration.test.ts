@@ -61,7 +61,7 @@ describe('fault detection on simulated sounds', () => {
       for (const seed of [1, 2, 3]) {
         const r = run(id === 'diesel-knock' ? 'healthy' : id, c, seed);
         expect(r.findings.map((x) => `${x.fault.id} ${x.score.toFixed(2)}`)[0], `seed ${seed}: ${r.findings.map((x) => `${x.fault.id} ${x.score.toFixed(2)}`)}`).toMatch(new RegExp(`^${id} `));
-        expect(r.findings[0].score).toBeGreaterThanOrEqual(id === 'mounts' ? 0.2 : 0.4); // a mount can only be a hint
+        expect(r.findings[0].score).toBeGreaterThanOrEqual(id === 'mounts' || id === 'diesel-knock' ? 0.2 : 0.4); // normal on many cars, so only a hint
       }
     });
   }
